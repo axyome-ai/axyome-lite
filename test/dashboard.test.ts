@@ -1,61 +1,27 @@
-/** DB-1…DB-5: the "My chats" page is static, strict and escaped. */
+/**
+ * DB-F1…DB-F3: the formatters kept from the "My chats" page. The page itself is now the Stats tab of the Chats panel:
+ * its escape, CSP, no-network and empty-state assertions moved to chats-panel.test.ts (PN-S1, PN-B*) and
+ * webview/chats-webview.test.ts (ST-1…ST-5).
+ */
 import { describe, expect, it } from 'vitest';
-import type * as vscodeTypes from 'vscode';
-import type { ChatStats } from '../src/stats/collect';
-import type { RecentTokens } from '../src/stats/tokens';
-import { DASHBOARD_COMMANDS, DashboardPanel, renderDashboardHtml } from '../src/vscode/dashboard';
-import { createVscodeMock } from './__mocks__/vscode';
+import { escapeHtml, formatBytes, formatTokens } from '../src/vscode/dashboard';
 
-const stats = (over: Partial<ChatStats> = {}): ChatStats => ({
-    days: 30,
-    perAssistant: { copilot: 23, claude: 140, codex: 9 },
-    perDay: Array.from({ length: 30 }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, '0')}`, count: i % 4 })),
-    largest: [{ id: 'claude:abc', assistant: 'claude', file: '/x', size: 2_200_000, title: 'Fix vitest shard' }],
-    storage: { copilot: 48 * 1048576, claude: 310 * 1048576, codex: 6 * 1048576 },
-    ...over,
-});
-const tokens: RecentTokens = {
-    hours: 168, filesRead: 3, copilot: null,
-    claude: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 4_200_000, records: 9 },
-    codex: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, total: 300_000, records: 2 },
-};
-
-describe('dashboard', () => {
-    it('DB-1 content: counts, token line, the Copilot note and the XM link', () => {
-        const html = renderDashboardHtml(stats(), tokens);
-        expect(html).toContain('Copilot 23 · Claude Code 140 · Codex 9');
-        expect(html).toContain('Tokens, last 7 days: Claude Code 4.2 M · Codex 300.0 K');
-        expect(html).toContain('Copilot does not record tokens');
-        expect(html).toContain('href="command:axyomeLite.searchAllChats"');
+describe('dashboard formatters', () => {
+    it('DB-F1 tokens: the page figures (4.2 M · 300.0 K) and the unit steps', () => {
+        expect(formatTokens(4_200_000)).toBe('4.2 M');
+        expect(formatTokens(300_000)).toBe('300.0 K');
+        expect(formatTokens(999)).toBe('999');
+        expect(formatTokens(2_500_000_000)).toBe('2.5 B');
     });
 
-    it('DB-2 no script, strict CSP, no remote source', () => {
-        const html = renderDashboardHtml(stats(), tokens);
-        expect(html).not.toMatch(/<script/i);
-        expect(html).toContain("default-src 'none'");
-        expect(html).not.toMatch(/src="https?:/i);
+    it('DB-F2 bytes: B, KB, MB, GB', () => {
+        expect(formatBytes(512)).toBe('512 B');
+        expect(formatBytes(2048)).toBe('2 KB');
+        expect(formatBytes(48 * 1048576)).toBe('48.0 MB');
+        expect(formatBytes(3 * 1024 ** 3)).toBe('3.0 GB');
     });
 
-    it('DB-3 the panel runs no scripts and allows only its own three commands', () => {
-        const m = createVscodeMock();
-        DashboardPanel.current = undefined;
-        DashboardPanel.show(m as unknown as typeof vscodeTypes);
-        const call = m.calls.find((c) => c.name === 'window.createWebviewPanel');
-        const options = call?.args[3] as { enableScripts: boolean; enableCommandUris: string[] };
-        expect(options.enableScripts).toBe(false);
-        expect(options.enableCommandUris).toEqual([...DASHBOARD_COMMANDS]);
-    });
-
-    it('DB-4 empty state links to the where report', () => {
-        const html = renderDashboardHtml(stats({ perAssistant: { copilot: 0, claude: 0, codex: 0 }, largest: [] }), 'counting');
-        expect(html).toContain('No chats found');
-        expect(html).toContain('command:axyomeLite.whereAreMyChats');
-    });
-
-    it('DB-5 titles are HTML-escaped', () => {
-        const evil = '<img src=x onerror=1>';
-        const html = renderDashboardHtml(stats({ largest: [{ id: 'claude:e', assistant: 'claude', file: '/e', size: 10, title: evil }] }), tokens);
-        expect(html).toContain('&lt;img src=x onerror=1&gt;');
-        expect(html).not.toContain(evil);
+    it('DB-F3 escapeHtml escapes all five characters', () => {
+        expect(escapeHtml(`<img src=x onerror="1"> & 'q'`)).toBe('&lt;img src=x onerror=&quot;1&quot;&gt; &amp; &#39;q&#39;');
     });
 });

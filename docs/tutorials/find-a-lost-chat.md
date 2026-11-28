@@ -19,20 +19,22 @@ with the date of its last change.
 Not sure which project? Every project of that assistant is listed, even the ones that are not open now. Copilot
 chats started with no folder open are under **(no folder)**.
 
-Tip: click inside the Chats view and start typing part of the title. VS Code highlights the matching lines among the
-expanded groups.
+Tip: click the panel button at the top of the Chats view (**Open the Chats panel**) to see every chat in one list.
+Type part of the title or the project name in its filter box, and pick the assistant and a date range.
 
 ## 3. Open it
 
-Click the chat. It opens as a Markdown page with every message, in order. Open the preview (`Ctrl+Shift+V` or
-`Cmd+Shift+V`) to read it formatted.
+Click the chat. It opens in the Chats panel, formatted, with every message in order. Long chats load 50 turns at a
+time; `Ctrl+F` (`Cmd+F` on macOS) finds text in the open chat. Prefer VS Code's Markdown preview? Set
+`axyomeLite.openChatIn` to `preview`. To see the text itself, right-click the chat and choose **Open chat as Markdown
+source**.
 
 ![The chat opened in the Markdown preview](../images/04-copilot-chat-preview.png)
 
 ## 4. Keep what you need
 
-Right-click the chat and choose **Copy chat as Markdown** to paste it into a note, or **Export chat to Markdown…** to
-save it as a file.
+Use **Copy** or **Export…** above the chat in the panel, or right-click the chat in the Chats view and choose **Copy
+chat as Markdown** or **Export chat to Markdown…**. Each code block in the panel also has its own **Copy** button.
 
 ## It is not in the list
 

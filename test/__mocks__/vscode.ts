@@ -39,7 +39,7 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
         constructor(readonly label: string, readonly collapsibleState: number) {}
     }
 
-    const panels: { html: string; disposeHandlers: (() => void)[]; revealed: number }[] = [];
+    const panels: { html: string; disposeHandlers: (() => void)[]; revealed: number; messageHandlers: ((m: unknown) => void)[]; posted: unknown[]; options: unknown }[] = [];
 
     const api = {
         calls,
@@ -76,10 +76,15 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
             showTextDocument: async (d: unknown, o?: unknown): Promise<unknown> => { calls.push({ name: 'window.showTextDocument', args: [d, o] }); return {}; },
             createWebviewPanel: (viewType: string, title: string, column: number, options: unknown) => {
                 calls.push({ name: 'window.createWebviewPanel', args: [viewType, title, column, options] });
-                const p = { html: '', disposeHandlers: [] as (() => void)[], revealed: 0 };
+                const p = { html: '', disposeHandlers: [] as (() => void)[], revealed: 0, messageHandlers: [] as ((m: unknown) => void)[], posted: [] as unknown[], options };
                 panels.push(p);
                 return {
-                    webview: { get html() { return p.html; }, set html(v: string) { p.html = v; } },
+                    webview: {
+                        get html() { return p.html; }, set html(v: string) { p.html = v; },
+                        onDidReceiveMessage: (h: (m: unknown) => void) => { p.messageHandlers.push(h); return { dispose: () => undefined }; },
+                        postMessage: async (m: unknown): Promise<boolean> => { p.posted.push(m); return true; },
+                        cspSource: 'vscode-webview://mock',
+                    },
                     reveal: () => { p.revealed += 1; },
                     onDidDispose: (h: () => void) => { p.disposeHandlers.push(h); return { dispose: () => undefined }; },
                     dispose: () => { for (const h of p.disposeHandlers) { h(); } },

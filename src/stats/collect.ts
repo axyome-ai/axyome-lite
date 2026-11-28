@@ -9,6 +9,8 @@ export interface ChatStats {
     perAssistant: Record<Assistant, number>;
     /** Oldest → newest, `days` entries; `date` is the local YYYY-MM-DD. */
     perDay: { date: string; count: number }[];
+    /** The same days, split by assistant (for the stacked chart). */
+    perDayByAssistant: ({ date: string } & Record<Assistant, number>)[];
     largest: { id: string; assistant: Assistant; file: string; size: number; title?: string }[];
     storage: Record<Assistant, number>;
 }
@@ -32,17 +34,25 @@ export function collectChatStats(refs: readonly SessionRef[], opts: { days?: num
         dayKeys.push(localDate(d.getTime()));
     }
     const counts = new Map(dayKeys.map((k) => [k, 0]));
+    const split = new Map(dayKeys.map((k) => [k, Object.fromEntries(ASSISTANTS.map((a) => [a, 0])) as Record<Assistant, number>]));
 
     for (const r of refs) {
         perAssistant[r.assistant] += 1;
         storage[r.assistant] += r.size;
         const k = localDate(r.mtimeMs);
-        if (counts.has(k)) { counts.set(k, (counts.get(k) ?? 0) + 1); }
+        if (counts.has(k)) { counts.set(k, (counts.get(k) ?? 0) + 1); (split.get(k) as Record<Assistant, number>)[r.assistant] += 1; }
     }
     const largest = [...refs]
         .sort((a, b) => b.size - a.size || a.id.localeCompare(b.id))
         .slice(0, 5)
         .map((r) => ({ id: r.id, assistant: r.assistant, file: r.file, size: r.size, title: r.title }));
 
-    return { days, perAssistant, perDay: dayKeys.map((date) => ({ date, count: counts.get(date) ?? 0 })), largest, storage };
+    return {
+        days,
+        perAssistant,
+        perDay: dayKeys.map((date) => ({ date, count: counts.get(date) ?? 0 })),
+        perDayByAssistant: dayKeys.map((date) => ({ date, ...(split.get(date) as Record<Assistant, number>) })),
+        largest,
+        storage,
+    };
 }

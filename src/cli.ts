@@ -1,5 +1,5 @@
 /**
- * `axyome-lite where | list | export | stats`.
+ * `axyome-lite where | list | export | stats | wrapped`.
  * Exit codes: 0 ok · 1 usage · 2 not found · 3 unreadable / unsupported / too large · 4 refused.
  */
 import * as fs from 'fs';
@@ -12,6 +12,9 @@ import { labelSession, readConversation } from './read';
 import { renderConversationMarkdown } from './render/markdown';
 import { collectChatStats } from './stats/collect';
 import { sumRecentTokens } from './stats/tokens';
+import { claudeRetentionNote, collectWrapped, parseYear, RETENTION_NOTE, wrappedTokens } from './stats/wrapped';
+import { renderWrappedHtml } from './render/wrapped-html';
+import { renderWrappedSvg } from './render/wrapped-svg';
 
 declare const __LITE_VERSION__: string | undefined;
 export const VERSION = typeof __LITE_VERSION__ === 'string' ? __LITE_VERSION__ : '0.0.0-dev';
@@ -31,6 +34,8 @@ const HELP = `axyome-lite ${'{version}'}: find, open and export your Copilot, Cl
   axyome-lite list [--assistant copilot|claude|codex] [--since YYYY-MM-DD] [--json]
   axyome-lite export <id|path> [-o file.md] [--stdout] [--no-redact] [--no-footer] [--force]
   axyome-lite stats [--days 30] [--json]          chats per day, largest, storage, tokens (7 days)
+  axyome-lite wrapped [--year YYYY] [-o dir] [--json] [--force]
+                                                  your AI coding year as a picture (SVG + a page to save a PNG)
 
 Local only: no network, no account, nothing stored. Search every chat, replay any day and give your
 assistant a memory: Axyome XM, https://marketplace.visualstudio.com/items?itemName=axyome-ai.axyome-ai-xm
@@ -142,6 +147,40 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
             io.out(`Chats: ${ASSISTANTS.map((a) => `${ASSISTANT_LABEL[a]} ${stats.perAssistant[a]}`).join(' · ')}\n`);
             io.out(`Storage: ${ASSISTANTS.map((a) => `${ASSISTANT_LABEL[a]} ${(stats.storage[a] / 1048576).toFixed(1)} MB`).join(' · ')}\n`);
             io.out(`Tokens, last 7 days: Claude Code ${tokens.claude ? tokens.claude.total : 'n/a'} · Codex ${tokens.codex ? tokens.codex.total : 'n/a'} · Copilot not recorded\n`);
+            return 0;
+        }
+        if (cmd === 'wrapped') {
+            const now = io.now ?? Date.now();
+            const yearArg = option(args, '--year');
+            const outDir = option(args, '-o', '--out');
+            const force = flag(args, '--force');
+            if (args.length > 0) { io.err(`wrapped: unknown argument ${args[0]}\n`); return 1; }
+            let year: number;
+            try { year = parseYear(yearArg, now); } catch (e) { io.err(`${(e as Error).message}\n`); return 1; }
+            const d = await discoverAll(io.discover);
+            const stats = collectWrapped(d.sessions, { year });
+            if (stats.total === 0) { io.err(`No chats found for ${year} on this machine.\n`); return 2; }
+            const tokens = await wrappedTokens(d.sessions, { year, now, claudeSubagentFiles: d.claudeSubagents });
+            const note = claudeRetentionNote(d.sessions, now) ? RETENTION_NOTE : null;
+            if (json) {
+                io.out(`${JSON.stringify({ ...stats, tokens: { claude: tokens.claude, codex: tokens.codex, copilot: tokens.copilot }, note }, null, 2)}\n`);
+                return 0;
+            }
+            const dir = path.resolve(outDir ?? '.');
+            const svg = renderWrappedSvg(stats, tokens);
+            const files: [string, string][] = [
+                [path.join(dir, `axyome-wrapped-${year}.svg`), svg],
+                [path.join(dir, `axyome-wrapped-${year}.html`), renderWrappedHtml(svg, year)],
+            ];
+            // Check both targets before writing either, so a refusal never leaves half a result.
+            for (const [file] of files) {
+                const problem = exportTargetProblem(file, storeRoots(d), force, io.exists ?? fs.existsSync);
+                if (problem) { io.err(`${problem}\n`); return 4; }
+            }
+            if (!io.writeFile) { fs.mkdirSync(dir, { recursive: true }); }
+            for (const [file, text] of files) { (io.writeFile ?? ((f, t) => fs.writeFileSync(f, t, 'utf8')))(file, text); }
+            io.out(`${files.map(([f]) => f).join('\n')}\n`);
+            if (note) { io.out(`Note: ${note}\n`); }
             return 0;
         }
         io.err(`unknown command: ${cmd}\n`);

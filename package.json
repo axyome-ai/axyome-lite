@@ -2,7 +2,7 @@
   "name": "axyome-lite",
   "displayName": "Axyome Lite — Copilot, Claude Code & Codex Chat History & Export",
   "description": "Find where Copilot, Claude Code and Codex keep your chats, open any chat, export it to Markdown, and see your chats and tokens at a glance. Local only, no account, open source.",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publisher": "axyome-ai",
   "license": "MIT",
   "icon": "resources/icon-128.png",
@@ -40,7 +40,9 @@
     "codex",
     "history",
     "sessions",
-    "markdown"
+    "markdown",
+    "wrapped",
+    "year in review"
   ],
   "main": "./dist/extension.js",
   "bin": {
@@ -108,10 +110,31 @@
         "title": "Refresh",
         "category": "Axyome Lite",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "axyomeLite.showWrapped",
+        "title": "My AI Coding Year",
+        "category": "Axyome Lite"
+      },
+      {
+        "command": "axyomeLite.openChats",
+        "title": "Open the Chats panel",
+        "category": "Axyome Lite",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "axyomeLite.openConversationSource",
+        "title": "Open chat as Markdown source",
+        "category": "Axyome Lite"
       }
     ],
     "menus": {
       "view/title": [
+        {
+          "command": "axyomeLite.openChats",
+          "when": "view == axyomeLite.chats",
+          "group": "navigation@0"
+        },
         {
           "command": "axyomeLite.refresh",
           "when": "view == axyomeLite.chats",
@@ -140,19 +163,28 @@
           "group": "1_open@1"
         },
         {
-          "command": "axyomeLite.exportConversation",
+          "command": "axyomeLite.openConversationSource",
           "when": "view == axyomeLite.chats && viewItem == conversation",
           "group": "1_open@2"
         },
         {
-          "command": "axyomeLite.copyConversation",
+          "command": "axyomeLite.exportConversation",
           "when": "view == axyomeLite.chats && viewItem == conversation",
           "group": "1_open@3"
+        },
+        {
+          "command": "axyomeLite.copyConversation",
+          "when": "view == axyomeLite.chats && viewItem == conversation",
+          "group": "1_open@4"
         }
       ],
       "commandPalette": [
         {
           "command": "axyomeLite.openConversation",
+          "when": "false"
+        },
+        {
+          "command": "axyomeLite.openConversationSource",
           "when": "false"
         },
         {
@@ -196,7 +228,20 @@
           "default": 30,
           "minimum": 7,
           "maximum": 90,
-          "description": "Days shown in the chats-per-day chart of the My chats page. The token line always covers the last 7 days."
+          "description": "Days first shown in the chats-per-day chart of the Stats tab (7, 30 or 90). The token chart always covers the last 7 days."
+        },
+        "axyomeLite.openChatIn": {
+          "type": "string",
+          "enum": [
+            "panel",
+            "preview"
+          ],
+          "enumDescriptions": [
+            "The Chats panel: the chat list beside the formatted chat.",
+            "VS Code's Markdown preview."
+          ],
+          "default": "panel",
+          "description": "What a click on a chat in the Chats view opens."
         }
       }
     }
@@ -207,6 +252,7 @@
     "fixtures": "node scripts/make-fixtures.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit --strict --module commonjs --target ES2022 --lib ES2022 --types node,vscode --esModuleInterop --skipLibCheck --resolveJsonModule --forceConsistentCasingInFileNames src/extension.ts src/cli.ts test/*.test.ts",
+    "typecheck:webview": "tsc --noEmit --strict --module esnext --moduleResolution bundler --target ES2022 --lib ES2022,DOM,DOM.Iterable --types node --skipLibCheck --forceConsistentCasingInFileNames src/webview/main.ts test/webview/*.test.ts",
     "test": "vitest run",
     "package": "npm run sync:check && npm run build && vsce package --no-dependencies --allow-unused-files-pattern",
     "export-public": "node scripts/export-public.mjs"
@@ -216,6 +262,7 @@
     "@types/vscode": "1.90.0",
     "@vscode/vsce": "^2.22.0",
     "esbuild": "^0.21.0",
+    "jsdom": "^29.1.1",
     "typescript": "^5.9.3",
     "vitest": "^2.0.0"
   }

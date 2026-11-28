@@ -4,15 +4,18 @@ import * as path from 'path';
 import { describe, expect, it } from 'vitest';
 import type * as vscodeTypes from 'vscode';
 import { COMMANDS, activate } from '../src/extension';
-import type { SessionRef } from '../src/model';
+import { ASSISTANT_LABEL, type SessionRef } from '../src/model';
 import { ChatsTreeProvider, type ChatNode } from '../src/vscode/chats-tree';
 import { ConversationDocumentProvider } from '../src/vscode/preview';
 import { maybeShowXmHint, xmHandoff } from '../src/vscode/xm-handoff';
+import { handleWrappedMessage, showWrappedPanel } from '../src/vscode/wrapped-panel';
 import { createMemento, createVscodeMock } from './__mocks__/vscode';
 import { discoverAll } from '../src/locate';
-import { peekSession } from '../src/read';
+import { peekSession, readConversation } from '../src/read';
 import { readHead } from '../src/read/line-stream';
-import { escapeHtml } from '../src/vscode/dashboard';
+import { renderConversationMarkdown } from '../src/render/markdown';
+import { ChatsPanel } from '../src/vscode/chats-panel';
+import type { Boot, StatsData } from '../src/vscode/chats-protocol';
 import { makeTmpHome, tmpDir } from './helpers';
 
 type Api = typeof vscodeTypes;
@@ -26,7 +29,7 @@ const refs: SessionRef[] = [
 ];
 
 describe('extension', () => {
-    it('X-1 activate registers the 8 commands, the view and the preview scheme', () => {
+    it('X-1 activate registers every command, the view and the preview scheme', () => {
         const m = createVscodeMock();
         const c = ctx();
         activate(c as unknown as vscodeTypes.ExtensionContext, asApi(m));
@@ -89,22 +92,24 @@ describe('extension', () => {
         expect(m.calls.filter((x) => x.name === 'window.showInformationMessage')).toHaveLength(1);
     });
 
-    it('X-7 (#348) the My chats page names the largest chats by title, as the Chats view does', async () => {
+    it('X-7 (#348) the Stats tab names the largest chats by title, as the Chats view does', async () => {
         const h = makeTmpHome();
         const saved = { HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME };
         process.env.HOME = h.home;
         delete process.env.CODEX_HOME;
         try {
+            ChatsPanel.current = undefined;
             const m = createVscodeMock();
             activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
             await m.commands.executeCommand('axyomeLite.showDashboard');
-            const html = m.panels[m.panels.length - 1].html;
-            const list = html.slice(html.indexOf('<p>Largest:</p>'), html.indexOf('</ul>'));
-            const shown = [...list.matchAll(/<li><a href="[^"]*">([^<]*)<\/a> \(([^,]+),/g)].map((x) => ({ text: x[1], assistant: x[2] }));
+            const panel = ChatsPanel.current as unknown as ChatsPanel;
+            expect(await panel.handle({ command: 'stats', days: 30 })).toBe('done');
+            const msg = m.panels[m.panels.length - 1].posted.find((x) => (x as { type: string }).type === 'stats') as { stats: StatsData };
+            // The page shows the title, else (no title anywhere) the 8-character short ID.
+            const shown = msg.stats.largest.map((l) => ({ text: l.title ?? l.id.split(':')[1].slice(0, 8), assistant: ASSISTANT_LABEL[l.assistant] }));
             expect(shown.map((s) => s.assistant)).toEqual(expect.arrayContaining(['Claude Code', 'Copilot']));
             const d = await discoverAll({ platform: 'linux', home: h.home, env: {} });
-            // Each row: the indexed title, else the head-peek title, else (no title anywhere) the 8-character short ID.
-            const label = (s: SessionRef): string => escapeHtml(s.title ?? peekSession(s, (f) => readHead(f, 64 * 1024)).title ?? s.id.split(':')[1].slice(0, 8));
+            const label = (s: SessionRef): string => s.title ?? peekSession(s, (f) => readHead(f, 64 * 1024)).title ?? s.id.split(':')[1].slice(0, 8);
             const expected = new Set(d.sessions.map(label));
             for (const s of shown) {
                 expect(expected.has(s.text)).toBe(true);
@@ -113,7 +118,149 @@ describe('extension', () => {
             expect(shown.find((s) => s.assistant === 'Claude Code')?.text).toBe('Build script walkthrough');
             expect(shown.find((s) => s.assistant === 'Copilot')?.text).toBe('How do I read a file in Node?');
         } finally {
+            ChatsPanel.current = undefined;
             for (const [k, v] of Object.entries(saved)) { if (v === undefined) { delete process.env[k]; } else { process.env[k] = v; } }
         }
+    });
+});
+
+/** PV-T1…PV-T3: a click opens the chat formatted; the source stays one right-click away. X-8, X-9: the Chats panel. */
+describe('open a chat', () => {
+    const fixtureFile = path.join(__dirname, 'fixtures', 'claude-session.jsonl');
+    const node: ChatNode = { kind: 'conversation', ref: { assistant: 'claude', id: 'claude:fx', file: fixtureFile, size: 1, mtimeMs: 1 } };
+    const bootOf = (html: string): Boot => {
+        const i = html.indexOf('id="boot">') + 10;
+        return JSON.parse(html.slice(i, html.indexOf('</script>', i))) as Boot;
+    };
+
+    it('PV-T1 openChatIn "preview": the Markdown preview opens, not the text editor', async () => {
+        const m = createVscodeMock({ config: { 'axyomeLite.openChatIn': 'preview' } });
+        activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
+        await m.commands.executeCommand('axyomeLite.openConversation', node);
+        const preview = m.calls.filter((x) => x.name === 'commands.executeCommand' && x.args[0] === 'markdown.showPreview');
+        expect(preview).toHaveLength(1);
+        expect(String(preview[0].args[1])).toBe('axyome-lite:/claude/fx.md');
+        expect(m.calls.some((x) => x.name === 'window.showTextDocument')).toBe(false);
+    });
+
+    it('PV-T2 without a Markdown preview the source editor opens instead, with no error', async () => {
+        const m = createVscodeMock({ config: { 'axyomeLite.openChatIn': 'preview' } });
+        const run = m.commands.executeCommand;
+        m.commands.executeCommand = async (id: string, ...args: unknown[]): Promise<unknown> => {
+            if (id === 'markdown.showPreview') { m.calls.push({ name: 'commands.executeCommand', args: [id, ...args] }); throw new Error(`command '${id}' not found`); }
+            return run(id, ...args);
+        };
+        activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
+        await m.commands.executeCommand('axyomeLite.openConversation', node);
+        const shown = m.calls.filter((x) => x.name === 'window.showTextDocument');
+        expect(shown).toHaveLength(1);
+        expect(shown[0].args[1]).toEqual({ preview: true });
+        expect(m.calls.some((x) => x.name === 'window.showErrorMessage')).toBe(false);
+    });
+
+    it('PV-T3 "Open chat as Markdown source" opens the text: the redacted export Markdown', async () => {
+        const m = createVscodeMock();
+        activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
+        await m.commands.executeCommand('axyomeLite.openConversationSource', node);
+        expect(m.calls.filter((x) => x.name === 'window.showTextDocument')).toHaveLength(1);
+        expect(m.calls.some((x) => x.name === 'commands.executeCommand' && x.args[0] === 'markdown.showPreview')).toBe(false);
+        const provider = m.calls.find((x) => x.name === 'workspace.registerTextDocumentContentProvider')?.args[1] as ConversationDocumentProvider;
+        const uri = m.calls.find((x) => x.name === 'workspace.openTextDocument')?.args[0] as string;
+        const expected = renderConversationMarkdown(await readConversation(node.ref), { redact: true, footer: true });
+        expect(provider.provideTextDocumentContent({ path: uri.slice('axyome-lite:'.length) } as vscodeTypes.Uri)).toBe(expected);
+    });
+
+    it('X-8 openChatIn "panel" (default): a click opens the Chats panel on that chat', async () => {
+        ChatsPanel.current = undefined;
+        const m = createVscodeMock();
+        activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
+        await m.commands.executeCommand('axyomeLite.openConversation', node);
+        const create = m.calls.filter((x) => x.name === 'window.createWebviewPanel');
+        expect(create).toHaveLength(1);
+        expect(create[0].args[0]).toBe('axyomeLite.chats');
+        expect(bootOf(m.panels[0].html)).toMatchObject({ tab: 'chats', openId: 'claude:fx' });
+        expect(m.calls.some((x) => x.name === 'commands.executeCommand' && x.args[0] === 'markdown.showPreview')).toBe(false);
+        ChatsPanel.current = undefined;
+    });
+
+    it('X-9 "My chats" opens the Chats panel on the Stats tab (no static page)', async () => {
+        ChatsPanel.current = undefined;
+        const m = createVscodeMock();
+        activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
+        await m.commands.executeCommand('axyomeLite.showDashboard');
+        expect(m.panels).toHaveLength(1);
+        expect(bootOf(m.panels[0].html).tab).toBe('stats');
+        expect(m.panels[0].html).toContain("script-src 'nonce-");
+        expect(m.calls.find((x) => x.name === 'window.createWebviewPanel')?.args[0]).toBe('axyomeLite.chats');
+        ChatsPanel.current = undefined;
+    });
+});
+
+/** E-W1…E-W4: the "My AI coding year" command and panel. */
+describe('wrapped panel', () => {
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    const data = { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"></svg>', text: 'My AI coding year 2026: 3 chats.', year: 2026 };
+
+    it('E-W1 the command is registered by activate and contributed by the manifest', () => {
+        const m = createVscodeMock();
+        activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
+        expect(m.commandsRegistered.has('axyomeLite.showWrapped')).toBe(true);
+        const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')) as { contributes: { commands: { command: string; title: string }[] } };
+        expect(pkg.contributes.commands.find((c) => c.command === 'axyomeLite.showWrapped')?.title).toBe('My AI Coding Year');
+        expect(COMMANDS).toContain('axyomeLite.showWrapped');
+    });
+
+    it('E-W2 the panel runs scripts only with a nonce, loads no local resource and keeps the note under the card', () => {
+        const m = createVscodeMock();
+        showWrappedPanel(asApi(m), { ...data, note: 'Claude Code removes chats after 30 days by default (cleanupPeriodDays).' });
+        const call = m.calls.find((c) => c.name === 'window.createWebviewPanel');
+        const options = call?.args[3] as { enableScripts: boolean; localResourceRoots: unknown[]; enableCommandUris: unknown };
+        expect(options.enableScripts).toBe(true);
+        expect(options.localResourceRoots).toEqual([]);
+        expect(options.enableCommandUris).toBe(false);
+        const html = m.panels[0].html;
+        const nonce = html.match(/script-src 'nonce-([A-Za-z0-9+/=]+)'/)?.[1];
+        expect(nonce).toBeTruthy();
+        expect(html).toContain(`<script nonce="${nonce}">`);
+        expect(html).toMatch(/default-src 'none'/);
+        expect(html.indexOf('cleanupPeriodDays')).toBeGreaterThan(html.indexOf('</svg>'));
+        expect(m.panels[0].messageHandlers).toHaveLength(1);
+    });
+
+    it('E-W3 savePng writes the PNG bytes once to the chosen file; a cancelled dialog writes nothing', async () => {
+        const dest = path.join(tmpDir(), 'card.png');
+        const m = createVscodeMock({ saveTarget: dest });
+        const msg = { type: 'savePng', dataUrl: `data:image/png;base64,${PNG.toString('base64')}` };
+        expect(await handleWrappedMessage(asApi(m), msg, data)).toBe('saved');
+        const written = fs.readFileSync(dest);
+        expect([...written.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+        expect(written.equals(PNG)).toBe(true);
+        expect(m.calls.filter((c) => c.name === 'window.showSaveDialog')).toHaveLength(1);
+        const cancel = createVscodeMock();
+        expect(await handleWrappedMessage(asApi(cancel), msg, data)).toBe('cancelled');
+        expect(cancel.calls.filter((c) => c.name === 'window.showSaveDialog')).toHaveLength(1);
+        // saveSvg writes the card text; copyText fills the clipboard.
+        const svgDest = path.join(tmpDir(), 'card.svg');
+        expect(await handleWrappedMessage(asApi(createVscodeMock({ saveTarget: svgDest })), { type: 'saveSvg' }, data)).toBe('saved');
+        expect(fs.readFileSync(svgDest, 'utf8')).toBe(data.svg);
+        const clip = createVscodeMock();
+        expect(await handleWrappedMessage(asApi(clip), { type: 'copyText' }, data)).toBe('copied');
+        expect(clip.calls.find((c) => c.name === 'env.clipboard.writeText')?.args[0]).toBe(data.text);
+    });
+
+    it('E-W4 a non-PNG data URL, an oversized one, an unknown type and a write into a chat store are never written', async () => {
+        const dest = path.join(tmpDir(), 'x.png');
+        const m = createVscodeMock({ saveTarget: dest });
+        const gif = `data:image/png;base64,${Buffer.from('GIF89a-not-a-png').toString('base64')}`;
+        expect(await handleWrappedMessage(asApi(m), { type: 'savePng', dataUrl: gif }, data)).toBe('ignored');
+        expect(await handleWrappedMessage(asApi(m), { type: 'savePng', dataUrl: `data:image/png;base64,${'A'.repeat(12 * 1024 * 1024)}` }, data)).toBe('ignored');
+        expect(await handleWrappedMessage(asApi(m), { type: 'deleteEverything' }, data)).toBe('ignored');
+        expect(await handleWrappedMessage(asApi(m), null, data)).toBe('ignored');
+        expect(m.calls.filter((c) => c.name === 'window.showSaveDialog')).toHaveLength(0);
+        expect(fs.existsSync(dest)).toBe(false);
+        const store = tmpDir();
+        const inStore = createVscodeMock({ saveTarget: path.join(store, 'card.svg') });
+        expect(await handleWrappedMessage(asApi(inStore), { type: 'saveSvg' }, data, [store])).toBe('refused');
+        expect(fs.existsSync(path.join(store, 'card.svg'))).toBe(false);
     });
 });

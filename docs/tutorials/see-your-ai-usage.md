@@ -8,27 +8,29 @@ answers.
 ## 1. Open My chats
 
 Click the chart button at the top of the Chats view, or run **Axyome Lite: My chats** from the Command Palette
-(`Ctrl+Shift+P` or `Cmd+Shift+P`).
+(`Ctrl+Shift+P` or `Cmd+Shift+P`). The Chats panel opens on its **Stats** tab.
 
 ![The My chats page](../images/05-dashboard.png)
 
-## 2. Read the page
+## 2. Read the charts
 
-| Line | What it shows |
+| Chart | What it shows |
 |---|---|
-| **Copilot · Claude Code · Codex** | how many chats each assistant keeps on this computer |
-| The bar chart | how many chats changed each day, over the last 30 days (by each chat's last change) |
-| **Largest** | your five largest chats; click one to open it |
-| **Storage** | the disk space each assistant's chats use |
-| **Tokens, last 7 days** | the tokens Claude Code and Codex used in the last 7 days. Hover the line to see input, output, cache read and cache write |
+| **Chats changed per day** | how many chats changed each day, coloured by assistant (by each chat's last change) |
+| **Chats by assistant** | how many chats each assistant keeps on this computer |
+| **Storage by assistant** | the disk space each assistant's chats use |
+| **Tokens, last 7 days** | the tokens Claude Code and Codex used in the last 7 days, split into input, output, cache read and cache write |
+| **Largest chats** | your five largest chats; click a bar to open that chat |
 
-The counts show at once. The token line can take a few seconds on a large history: it says "counting…" until then.
+Hover a bar to see its exact figure, or click **Show as table** under a chart to read the numbers. The counts show at
+once. The token chart can take a few seconds on a large history: it says "counting…" until then.
 
 Copilot does not record tokens in its chat files, so there is no token figure for it.
 
 ## 3. Change the period of the chart
 
-Set `axyomeLite.dashboard.days` (default `30`) to show more or fewer days, then open the page again.
+Click **7 days**, **30 days** or **90 days** above the charts. `axyomeLite.dashboard.days` (default `30`) sets the
+period the tab starts with.
 
 ## From the terminal
 

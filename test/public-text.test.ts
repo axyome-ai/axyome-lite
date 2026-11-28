@@ -59,3 +59,16 @@ describe('public text', () => {
         expect(m.scanExport(ROOT, [m.INTERNAL_REF])).toEqual([]);
     });
 });
+
+describe('public text: wrapped', () => {
+    it('T-2b the README presents the wrapped command, and its Wrapped section never pairs Copilot with tokens', () => {
+        const t = read('README.md');
+        expect(t).toContain('npx axyome-lite wrapped');
+        const at = t.indexOf('## Your AI coding year');
+        expect(at).toBeGreaterThan(-1);
+        const section = t.slice(at, t.indexOf('\n## ', at + 5));
+        expect(section).toContain('docs/tutorials/ai-coding-wrapped.md');
+        expect(section).not.toMatch(/Copilot[^.]{0,40}token/i);
+        expect(section).toMatch(/never a path, a chat title, a project or a name/);
+    });
+});

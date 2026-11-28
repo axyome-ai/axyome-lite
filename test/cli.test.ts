@@ -169,3 +169,91 @@ describe('runCli', () => {
         expect(code).toBe(0);
     }, 30000);
 });
+
+/** C-W1…C-W6: `axyome-lite wrapped` on a temporary home whose chats are dated inside the year of "now". */
+describe('runCli wrapped', () => {
+    const dated = (): TmpHome => {
+        const h = makeTmpHome();
+        const at = new Date(NOW_MS - 3600_000);
+        for (const f of Object.values(h.files)) { fs.utimesSync(f, at, at); }
+        return h;
+    };
+    const year = new Date(NOW_MS).getFullYear();
+
+    it('C-W1 wrapped -o <dir> writes the SVG and the HTML page and prints both paths', async () => {
+        const h = dated();
+        const dir = tmpDir();
+        const o = io(h);
+        expect(await runCli(['wrapped', '-o', dir], o)).toBe(0);
+        const svg = path.join(dir, `axyome-wrapped-${year}.svg`);
+        const html = path.join(dir, `axyome-wrapped-${year}.html`);
+        expect(fs.readFileSync(svg, 'utf8')).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="1200" height="630"/);
+        expect(fs.readFileSync(html, 'utf8')).toContain('Save PNG');
+        expect(o.stdout).toContain(svg);
+        expect(o.stdout).toContain(html);
+        expect(fs.readFileSync(svg, 'utf8')).toContain('6 chats');
+    });
+
+    it('C-W2 a second run without --force is refused (exit 4) and changes nothing; --force replaces', async () => {
+        const h = dated();
+        const dir = tmpDir();
+        expect(await runCli(['wrapped', '-o', dir], io(h))).toBe(0);
+        const svg = path.join(dir, `axyome-wrapped-${year}.svg`);
+        fs.writeFileSync(svg, 'mine');
+        const before = fs.statSync(svg).mtimeMs;
+        const o = io(h);
+        expect(await runCli(['wrapped', '-o', dir], o)).toBe(4);
+        expect(o.stderr).toMatch(/already exists/);
+        expect(fs.readFileSync(svg, 'utf8')).toBe('mine');
+        expect(fs.statSync(svg).mtimeMs).toBe(before);
+        expect(await runCli(['wrapped', '-o', dir, '--force'], io(h))).toBe(0);
+        expect(fs.readFileSync(svg, 'utf8')).toMatch(/^<svg/);
+    });
+
+    it('C-W3 wrapped --json prints the figures and writes nothing', async () => {
+        const h = dated();
+        const dir = tmpDir();
+        const o = io(h);
+        const cwd = process.cwd();
+        process.chdir(dir);
+        try { expect(await runCli(['wrapped', '--json'], o)).toBe(0); } finally { process.chdir(cwd); }
+        const j = JSON.parse(o.stdout) as { total: number; year: number; perAssistant: Record<string, number>; tokens: { copilot: unknown } };
+        expect(j.total).toBe(6);
+        expect(j.year).toBe(year);
+        expect(j.perAssistant).toEqual({ copilot: 3, claude: 2, codex: 1 });
+        expect(j.tokens.copilot).toBeNull();
+        expect(fs.readdirSync(dir)).toEqual([]);
+    });
+
+    it('C-W4 wrapped --year abc is a usage error (exit 1) naming --year; an unknown argument too; an empty year is exit 2', async () => {
+        const h = dated();
+        const o = io(h);
+        expect(await runCli(['wrapped', '--year', 'abc'], o)).toBe(1);
+        expect(o.stderr).toContain('--year');
+        const o2 = io(h);
+        expect(await runCli(['wrapped', '--colour'], o2)).toBe(1);
+        expect(o2.stderr).toContain('--colour');
+        const o3 = io(h);
+        expect(await runCli(['wrapped', '--year', '2020', '--json'], o3)).toBe(2);
+        expect(o3.stderr).toContain('No chats found for 2020');
+    });
+
+    it('C-W5 --help lists the wrapped command', async () => {
+        const o = io({ home: tmpDir() });
+        expect(await runCli(['--help'], o)).toBe(0);
+        expect(o.stdout).toContain('axyome-lite wrapped');
+    });
+
+    it('C-W6 when every Claude Code chat is recent, the output explains the 30-day cleanup', async () => {
+        const h = dated();
+        const o = io(h);
+        expect(await runCli(['wrapped', '-o', tmpDir()], o)).toBe(0);
+        expect(o.stdout).toContain('cleanupPeriodDays');
+        // With an old Claude chat, there is no note.
+        const old = new Date(NOW_MS - 90 * 86_400_000);
+        fs.utimesSync(h.files.claude2, old, old);
+        const o2 = io(h);
+        expect(await runCli(['wrapped', '--json'], o2)).toBe(0);
+        expect((JSON.parse(o2.stdout) as { note: string | null }).note).toBeNull();
+    });
+});

@@ -3,7 +3,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
 import { beforeAll, describe, expect, it } from 'vitest';
+import * as os from 'os';
 import { runCli } from '../src/cli';
+import { discoverAll } from '../src/locate';
+import { renderWrappedSvg } from '../src/render/wrapped-svg';
+import { collectWrapped, wrappedTokens } from '../src/stats/wrapped';
 import { EXPECTED, NOW_MS, makeTmpHome, tmpDir } from './helpers';
 
 const ROOT = path.join(__dirname, '..');
@@ -21,6 +25,10 @@ describe('privacy', () => {
             expect(text).not.toMatch(/require\("(?:node:)?(?:http|https|http2|net|tls|dns|dgram|undici)"\)/);
             expect(text).not.toMatch(/\bfetch\(/);
         }
+        // The Chats panel page is inlined into extension.js, so the scan above covers it too.
+        const ext = fs.readFileSync(path.join(ROOT, 'dist', 'extension.js'), 'utf8');
+        expect(ext).toContain('acquireVsCodeApi');
+        expect(ext).not.toMatch(/XMLHttpRequest|new WebSocket|EventSource|sendBeacon/);
     });
 
     it('P-2 no runtime dependencies', () => {
@@ -39,5 +47,36 @@ describe('privacy', () => {
         });
         expect(code).toBe(0);
         expect(writes).toEqual([path.resolve(dest)]);
+    });
+});
+
+describe('privacy: wrapped', () => {
+    it('P-3b wrapped writes exactly the two -o targets, nothing else', async () => {
+        const h = makeTmpHome();
+        const at = new Date(NOW_MS - 3600_000);
+        for (const f of Object.values(h.files)) { fs.utimesSync(f, at, at); }
+        const writes: string[] = [];
+        const dir = tmpDir();
+        const year = new Date(NOW_MS).getFullYear();
+        const code = await runCli(['wrapped', '-o', dir], {
+            out: () => undefined, err: () => undefined, now: NOW_MS,
+            discover: { platform: 'linux', env: {}, home: h.home },
+            writeFile: (f) => { writes.push(f); },
+        });
+        expect(code).toBe(0);
+        expect(writes).toEqual([path.join(path.resolve(dir), `axyome-wrapped-${year}.svg`), path.join(path.resolve(dir), `axyome-wrapped-${year}.html`)]);
+    });
+
+    it('P-4 the card from a real home holds no home path, user name, project or chat title', async () => {
+        const h = makeTmpHome();
+        const at = new Date(NOW_MS - 3600_000);
+        for (const f of Object.values(h.files)) { fs.utimesSync(f, at, at); }
+        const d = await discoverAll({ platform: 'linux', env: {}, home: h.home });
+        const year = new Date(NOW_MS).getFullYear();
+        const s = collectWrapped(d.sessions, { year });
+        expect(s.total).toBe(6);
+        const svg = renderWrappedSvg(s, await wrappedTokens(d.sessions, { year, now: NOW_MS, claudeSubagentFiles: d.claudeSubagents }));
+        const banned = [path.basename(h.home), 'demo-repo', 'other', 'Parser tests', 'hash-a', '.config', '.claude', '.codex', os.userInfo().username];
+        for (const b of banned) { expect(svg, b).not.toContain(b); }
     });
 });

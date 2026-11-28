@@ -38,9 +38,10 @@ Axyome Lite finds them for you, on Windows, macOS and Linux.
 
 - **Where are my chats?** One command lists every folder above that exists on your computer, with the number of chats and their size.
 - **Browse.** A **Chats** view in the Explorer: assistant → project → conversation, newest first.
-- **Open.** Any conversation opens as a clean, read-only Markdown page.
+- **Read.** The **Chats panel** lists every chat beside a reader. Filter by title or project, assistant and date. Each message shows formatted: lists, tables, quotes and code blocks with a Copy button. Images in chats are never loaded.
+- **Open as Markdown.** Any conversation also opens as a read-only Markdown page, in VS Code's preview or as source.
 - **Export.** Save a conversation as a `.md` file, or copy it as Markdown. Secrets (API keys, tokens, JWTs, IDs, `password=` values) are replaced with `[REDACTED]` by default.
-- **My chats.** One page with your chats per assistant and per day, your largest chats, the disk space each assistant uses, and the tokens Claude Code and Codex used in the last 7 days. Copilot does not record tokens, so none are shown for it.
+- **My chats.** The Stats tab of the Chats panel charts your chats per day and per assistant, your largest chats, the disk space each assistant uses, and the tokens Claude Code and Codex used in the last 7 days. Every chart can be shown as a table. Copilot does not record tokens, so none are shown for it.
 
 Exports are complete: long replies are never cut.
 
@@ -67,9 +68,17 @@ npx axyome-lite where                       where each assistant keeps its chats
 npx axyome-lite list --assistant claude     your Claude Code sessions, newest first
 npx axyome-lite export claude:<id> -o chat.md
 npx axyome-lite stats                       chats, storage, tokens of the last 7 days
+npx axyome-lite wrapped                     your AI coding year as a picture
 ```
 
 `npx axyome-lite --help` lists every option.
+
+## Your AI coding year
+
+**Axyome Lite: My AI Coding Year** (or `npx axyome-lite wrapped`) makes one picture of your year: your chats per
+assistant, the days you chatted, your longest streak, your busiest month and day, and the tokens Claude Code and Codex
+reported. It shows counts only, never a path, a chat title, a project or a name, and it is made on your computer.
+Save it as a PNG or an SVG. How: [Make your AI coding year card](docs/tutorials/ai-coding-wrapped.md).
 
 ## Want more? Axyome XM
 
