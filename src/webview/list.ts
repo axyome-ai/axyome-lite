@@ -57,7 +57,7 @@ export interface ListOptions {
 export interface ChatList {
     readonly el: HTMLElement;
     setSessions(rows: SessionRow[]): void;
-    onTitles(titles: Record<string, string>): void;
+    onTitles(titles: Record<string, string>, projects?: Record<string, string>): void;
     setFilter(f: Filter): void;
     getFilter(): Filter;
     select(id: string | undefined): void;
@@ -172,8 +172,12 @@ export function createList(doc: Document, rows0: SessionRow[], filter0: Filter, 
     return {
         el: root,
         setSessions(r: SessionRow[]): void { rows = r.slice(); render(); },
-        onTitles(titles: Record<string, string>): void {
-            rows = rows.map((r) => (titles[r.id] && !r.title ? { ...r, title: titles[r.id] } : r));
+        onTitles(titles: Record<string, string>, projects: Record<string, string> = {}): void {
+            rows = rows.map((r) => {
+                const title = !r.title && titles[r.id] ? titles[r.id] : r.title;
+                const project = projects[r.id] ?? r.project;
+                return title === r.title && project === r.project ? r : { ...r, title, project };
+            });
             render();
         },
         setFilter(f: Filter): void { filter = { ...f }; input.value = f.text; range.value = String(f.range); limit = LIST_PAGE; render(); },

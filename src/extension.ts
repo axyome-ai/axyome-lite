@@ -45,7 +45,7 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
     };
     const current = async (): Promise<Discovery> => discovery ?? refresh();
     const actions: ActionDeps = { api, docs, globalState: context.globalState, current };
-    const panelDeps: PanelDeps = { actions, refresh, titleOf: (r) => tree.titleOf(r) };
+    const panelDeps: PanelDeps = { actions, refresh, titleOf: (r) => tree.titleOf(r), labelOf: (r) => tree.labelOf(r) };
 
     const withRef = (fn: (ref: SessionRef) => Promise<unknown>) => async (arg: unknown): Promise<void> => {
         const d = await current();

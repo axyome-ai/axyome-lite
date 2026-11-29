@@ -54,7 +54,7 @@ export interface StatsData {
 
 export type HostMessage =
     | ChatPage
-    | { type: 'titles'; titles: Record<string, string> }
+    | { type: 'titles'; titles: Record<string, string>; projects: Record<string, string> }
     | { type: 'chatError'; id: string; message: string }
     | { type: 'stats'; stats: StatsData }
     | { type: 'where'; markdown: string }

@@ -46,6 +46,12 @@ export class ChatsTreeProvider implements vscodeTypes.TreeDataProvider<ChatNode>
         return ref.title ?? this.peekOf(ref).title;
     }
 
+    /** Title and, for Claude Code, the folder name of the chat's cwd (the store keeps a slug): what the tree shows. */
+    labelOf(ref: SessionRef): Peek {
+        const p = this.peekOf(ref);
+        return { title: ref.title ?? p.title, project: ref.assistant === 'claude' ? p.project : undefined };
+    }
+
     private peekOf(ref: SessionRef): Peek {
         let p = this.peeks.get(ref.id);
         if (!p) { p = this.peek(ref); this.peeks.set(ref.id, p); }

@@ -9,6 +9,7 @@
 import { randomBytes } from 'crypto';
 import type * as vscodeTypes from 'vscode';
 import { LiteError, type Conversation, type SessionRef } from '../model';
+import type { Peek } from '../read';
 import { whereReportMarkdown, type Discovery } from '../locate';
 import { readConversation } from '../read';
 import { codeBlockText } from '../render/md-blocks';
@@ -33,6 +34,8 @@ export interface PanelDeps {
     refresh(): Promise<Discovery>;
     /** The title the Chats view shows (its cached head peek). */
     titleOf(ref: SessionRef): string | undefined;
+    /** Title and, for Claude Code, the cwd folder name, as the Chats view shows them (#369). */
+    labelOf(ref: SessionRef): Peek;
     read?: (ref: SessionRef) => Promise<Conversation>;
     tokens?: (d: Discovery, signal: { readonly aborted: boolean }) => Promise<RecentTokens>;
     now?: () => number;
@@ -55,29 +58,35 @@ export function renderChatsShell(boot: Boot, nonce: string, js: string = WEBVIEW
         + `<script nonce="${nonce}">${js}</script></body></html>`;
 }
 
+/** The list rows. A Claude Code project is sent later by fillTitles (the store's folder name is a slug, #369). */
 export function sessionRows(sessions: readonly SessionRef[]): SessionRow[] {
     return [...sessions]
         .sort((a, b) => b.mtimeMs - a.mtimeMs)
-        .map((s) => ({ id: s.id, assistant: s.assistant, project: s.project, title: s.title, mtimeMs: s.mtimeMs, size: s.size }));
+        .map((s) => ({ id: s.id, assistant: s.assistant, project: s.assistant === 'claude' ? undefined : s.project, title: s.title, mtimeMs: s.mtimeMs, size: s.size }));
 }
 
-/** Posts the titles of untitled sessions, newest first, `TITLE_BATCH` per message; stops when `signal` aborts. */
+/**
+ * Posts the titles of untitled sessions and the folder names of Claude Code sessions (#369), newest first,
+ * `TITLE_BATCH` per message; stops when `signal` aborts.
+ */
 export async function fillTitles(
     sessions: readonly SessionRef[],
     post: (m: HostMessage) => void,
     signal: { readonly aborted: boolean },
-    titleOf: (ref: SessionRef) => string | undefined,
+    labelOf: (ref: SessionRef) => Peek,
 ): Promise<void> {
-    const todo = [...sessions].filter((s) => !s.title).sort((a, b) => b.mtimeMs - a.mtimeMs);
+    const todo = [...sessions].filter((s) => !s.title || s.assistant === 'claude').sort((a, b) => b.mtimeMs - a.mtimeMs);
     for (let i = 0; i < todo.length; i += TITLE_BATCH) {
         if (signal.aborted) { return; }
         const titles: Record<string, string> = {};
+        const projects: Record<string, string> = {};
         for (const s of todo.slice(i, i + TITLE_BATCH)) {
-            const t = titleOf(s);
-            if (t) { titles[s.id] = t; }
+            const l = labelOf(s);
+            if (l.title) { titles[s.id] = l.title; }
+            if (l.project) { projects[s.id] = l.project; }
         }
         if (signal.aborted) { return; }
-        post({ type: 'titles', titles });
+        post({ type: 'titles', titles, projects });
         await new Promise<void>((r) => setImmediate(r));
     }
 }
@@ -170,7 +179,7 @@ export class ChatsPanel {
         switch (m.command) {
             case 'ready': {
                 this.generation++;
-                void fillTitles(this.discovery.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.titleOf(r));
+                void fillTitles(this.discovery.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r));
                 if (m.restoredId && this.find(m.restoredId)) { return this.handle({ command: 'open', id: m.restoredId, fromTurn: 0 }); }
                 return 'done';
             }
@@ -239,7 +248,7 @@ export class ChatsPanel {
                 this.cache = undefined;
                 this.generation++;
                 this.post({ type: 'sessions', sessions: sessionRows(this.discovery.sessions) });
-                void fillTitles(this.discovery.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.titleOf(r));
+                void fillTitles(this.discovery.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r));
                 return 'done';
             }
             case 'xm':

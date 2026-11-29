@@ -101,7 +101,7 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
 
     const handle = (m: HostMessage): void => {
         switch (m.type) {
-            case 'titles': list.onTitles(m.titles); break;
+            case 'titles': list.onTitles(m.titles, m.projects); break;
             case 'chat': if (m.id === state.openId) { reader.render(m); } break;
             case 'chatError': if (m.id === state.openId) { reader.error(m.id, m.message); } break;
             case 'stats': stats.render(m.stats); break;

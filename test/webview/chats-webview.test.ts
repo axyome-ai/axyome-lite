@@ -154,6 +154,17 @@ describe('list', () => {
     });
 });
 
+describe('#369 project names', () => {
+    it('PJ-T4 onTitles fills a Claude Code project and the filter finds it', () => {
+        const claude: SessionRow = { id: 'claude:eeee5555-x', assistant: 'claude', title: 'Build script walkthrough', mtimeMs: NOW - 600_000, size: 10 };
+        const list = createList(document, [claude], { ...NO_FILTER, text: 'demo' }, { now: () => NOW, onOpen: () => undefined });
+        expect(list.el.querySelectorAll('.row')).toHaveLength(0);
+        list.onTitles({}, { 'claude:eeee5555-x': 'demo-repo' });
+        const row = list.el.querySelector('.row') as HTMLElement;
+        expect(row.querySelector('.row-meta')?.textContent?.startsWith('Claude Code · demo-repo · ')).toBe(true);
+    });
+});
+
 describe('reader', () => {
     it('RD-1 turns, folded tool calls and "show next turns"', () => {
         const { app, api, root } = mount();

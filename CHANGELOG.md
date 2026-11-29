@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+The Chats panel list shows each Claude Code chat's project folder name (for example `my-app`), as the Chats view does, instead of the folder name Claude Code uses for its own storage. Filtering by project name now finds Claude Code chats too.
+
 ## 0.2.0
 
 **Chats panel.** Click a chat in the Chats view, or run **Axyome Lite: Open the Chats panel**: every chat in one list, beside a reader. Filter the list by title or project, by assistant and by date; chats are grouped Today, Yesterday, Last 7 days, Last 30 days and Older. The reader shows each message formatted: headings, lists, task lists, tables, quotes, and code blocks with a **Copy** button. A link opens only after VS Code asks you, and images in a chat are never loaded. Long chats load 50 turns at a time, and `Ctrl+F` finds text in the open chat. Export, Copy, Open as Markdown source and Open as preview are buttons above the chat.

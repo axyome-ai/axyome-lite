@@ -8,11 +8,13 @@ import type { Discovery } from '../src/locate';
 import { LiteError, type Conversation, type SessionRef } from '../src/model';
 import { collectChatStats } from '../src/stats/collect';
 import type { RecentTokens } from '../src/stats/tokens';
-import { ChatsPanel, fillTitles, handleChatsMessage, renderChatsShell, TITLE_BATCH, type PanelDeps } from '../src/vscode/chats-panel';
+import { ChatsPanel, fillTitles, handleChatsMessage, renderChatsShell, sessionRows, TITLE_BATCH, type PanelDeps } from '../src/vscode/chats-panel';
+import { ChatsTreeProvider } from '../src/vscode/chats-tree';
+import { discoverAll } from '../src/locate';
 import { toWebviewMessage, type Boot, type HostMessage } from '../src/vscode/chats-protocol';
 import { ConversationDocumentProvider } from '../src/vscode/preview';
 import { createMemento, createVscodeMock } from './__mocks__/vscode';
-import { tmpDir } from './helpers';
+import { makeTmpHome, tmpDir } from './helpers';
 
 const ROOT = path.join(__dirname, '..');
 const FIXTURE = path.join(__dirname, 'fixtures', 'claude-session.jsonl');
@@ -48,6 +50,7 @@ async function setup(opts: { config?: Record<string, unknown>; saveTarget?: stri
         actions: { api: m as unknown as typeof vscodeTypes, docs: new ConversationDocumentProvider(), globalState: createMemento() as unknown as vscodeTypes.Memento, current: async () => d },
         refresh: async () => d,
         titleOf: (r) => `T ${r.id}`,
+        labelOf: (r) => ({ title: `T ${r.id}` }),
         read: opts.read ?? (async (r) => { reads.push(r.id); return conv(r); }),
         tokens: async () => TOKENS,
         now: () => Date.parse('2026-11-28T12:00:00Z'),
@@ -158,11 +161,48 @@ describe('fillTitles', () => {
         const posts: HostMessage[] = [];
         let peeks = 0;
         const signal = { aborted: false };
-        await fillTitles(sessions, (x) => { posts.push(x); if (posts.length === 2) { signal.aborted = true; } }, signal, (r) => { peeks++; return `t${r.id}`; });
+        await fillTitles(sessions, (x) => { posts.push(x); if (posts.length === 2) { signal.aborted = true; } }, signal, (r) => { peeks++; return { title: `t${r.id}` }; });
         expect(posts).toHaveLength(2);
         expect(Object.keys((posts[0] as Extract<HostMessage, { type: 'titles' }>).titles)).toHaveLength(TITLE_BATCH);
         expect((posts[0] as Extract<HostMessage, { type: 'titles' }>).titles['claude:119']).toBe('tclaude:119');
         expect(peeks).toBeLessThanOrEqual(2 * TITLE_BATCH);
+    });
+});
+
+describe('#369 Claude Code project names', () => {
+    it('PJ-T1 sessionRows sends no Claude Code storage slug; other projects are kept', () => {
+        const rows = sessionRows([
+            { assistant: 'claude', id: 'claude:a', file: '/a', project: '-home-test-demo-repo', size: 1, mtimeMs: 2 },
+            { assistant: 'codex', id: 'codex:b', file: '/b', project: 'api', size: 1, mtimeMs: 1 },
+        ]);
+        expect(rows[0]).toMatchObject({ id: 'claude:a' });
+        expect(rows[0].project).toBeUndefined();
+        expect(rows[1].project).toBe('api');
+    });
+
+    it('PJ-T2 fillTitles also sends the Claude Code folder name, even for a titled session', async () => {
+        const sessions: SessionRef[] = [
+            { assistant: 'claude', id: 'claude:t', file: '/t', project: '-home-test-demo-repo', size: 1, mtimeMs: 2, title: 'Indexed' },
+            { assistant: 'codex', id: 'codex:u', file: '/u', project: 'api', size: 1, mtimeMs: 1 },
+        ];
+        const posts: HostMessage[] = [];
+        await fillTitles(sessions, (x) => posts.push(x), { aborted: false }, (r) => (r.assistant === 'claude' ? { title: 'Indexed', project: 'demo-repo' } : { title: 'Codex first prompt' }));
+        expect(posts).toHaveLength(1);
+        const m = posts[0] as Extract<HostMessage, { type: 'titles' }>;
+        expect(m.titles).toEqual({ 'claude:t': 'Indexed', 'codex:u': 'Codex first prompt' });
+        expect(m.projects).toEqual({ 'claude:t': 'demo-repo' });
+    });
+
+    it('PJ-T3 ChatsTreeProvider.labelOf: the cwd folder for Claude Code, none for Codex', async () => {
+        const h = makeTmpHome();
+        const d = await discoverAll({ platform: 'linux', home: h.home, env: {} });
+        const tree = new ChatsTreeProvider(createVscodeMock() as unknown as typeof vscodeTypes);
+        tree.setSessions(d.sessions);
+        const claude = d.sessions.find((s) => s.file === h.files.claude1) as SessionRef;
+        const codex = d.sessions.find((s) => s.assistant === 'codex') as SessionRef;
+        expect(claude.project).not.toBe('demo-repo');
+        expect(tree.labelOf(claude)).toEqual({ title: 'Build script walkthrough', project: 'demo-repo' });
+        expect(tree.labelOf(codex)).toEqual({ title: 'Parser tests', project: undefined });
     });
 });
 
