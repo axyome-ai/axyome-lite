@@ -49,8 +49,19 @@ export function safeFileName(title: string): string {
 
 export async function renderChat(deps: ActionDeps, ref: SessionRef): Promise<{ md: string; title: string }> {
     const s = readSettings(deps.api);
-    const conv = await readConversation(ref);
+    const conv = await readingLargeChat(deps.api, ref, () => readConversation(ref));
     return { md: renderConversationMarkdown(conv, { redact: s.redact, footer: s.footer }), title: conv.title };
+}
+
+/** A chat this large shows VS Code's status-bar spinner while it is read (PB-9); set from timings on a large chat history. */
+export const LARGE_CHAT_BYTES = 25 * 1024 * 1024;
+/** Exports of this many chats or more show a notification with Cancel (PB-8); set from timings on a large chat history. */
+export const EXPORT_NOTIFY_COUNT = 5;
+
+/** Runs `read` under VS Code's window progress when the chat is large; directly otherwise. */
+export async function readingLargeChat<T>(api: typeof vscodeTypes, ref: SessionRef, read: () => Promise<T>): Promise<T> {
+    if (ref.size < LARGE_CHAT_BYTES || !api.window.withProgress) { return read(); }
+    return api.window.withProgress({ location: api.ProgressLocation.Window, title: 'Axyome Lite: reading the chat…' }, read);
 }
 
 async function putDocument(deps: ActionDeps, ref: SessionRef): Promise<vscodeTypes.Uri> {
@@ -113,17 +124,35 @@ export async function exportMany(deps: ActionDeps, refs: readonly SessionRef[]):
     const problem = exportTargetProblem(path.join(folder, 'chat.md'), roots, true);
     if (problem) { void api.window.showErrorMessage(`Axyome Lite: ${problem}`); return { result: 'refused', count: 0, folder }; }
     let count = 0;
-    for (const ref of refs) {
-        try {
-            const { md, title } = await renderChat(deps, ref);
-            let target = path.join(folder, safeFileName(title));
-            if (fs.existsSync(target)) { target = path.join(folder, safeFileName(`${title} ${ref.id.split(':')[1]?.slice(0, 8) ?? ''}`)); }
-            if (fs.existsSync(target) || exportTargetProblem(target, roots, false)) { continue; }
-            fs.writeFileSync(target, md, 'utf8');
-            count += 1;
-        } catch { /* one unreadable chat does not stop the others */ }
+    let cancelled = false;
+    const run = async (report?: (done: number) => void, stop?: { readonly isCancellationRequested: boolean }): Promise<void> => {
+        for (const [i, ref] of refs.entries()) {
+            if (stop?.isCancellationRequested) { cancelled = true; break; }
+            try {
+                const { md, title } = await renderChat(deps, ref);
+                let target = path.join(folder, safeFileName(title));
+                if (fs.existsSync(target)) { target = path.join(folder, safeFileName(`${title} ${ref.id.split(':')[1]?.slice(0, 8) ?? ''}`)); }
+                if (!fs.existsSync(target) && !exportTargetProblem(target, roots, false)) {
+                    fs.writeFileSync(target, md, 'utf8');
+                    count += 1;
+                }
+            } catch { /* one unreadable chat does not stop the others */ }
+            report?.(i + 1);
+        }
+    };
+    // PB-8: a long export shows a notification with its count and a Cancel button; Cancel stops after this chat.
+    if (refs.length >= EXPORT_NOTIFY_COUNT && api.window.withProgress) {
+        await api.window.withProgress({ location: api.ProgressLocation.Notification, title: 'Axyome Lite', cancellable: true }, async (progress, token) => {
+            let last = 0;
+            await run((done) => {
+                progress.report({ increment: (100 * (done - last)) / refs.length, message: `Exporting ${done} of ${refs.length} chats` });
+                last = done;
+            }, token);
+        });
+    } else {
+        await run();
     }
-    void api.window.showInformationMessage(`Axyome Lite: exported ${count} of ${refs.length} chats to ${folder}`);
+    void api.window.showInformationMessage(`Axyome Lite: exported ${count} of ${refs.length} chats to ${folder}${cancelled ? ' (cancelled)' : ''}`);
     return { result: 'saved', count, folder };
 }
 

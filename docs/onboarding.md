@@ -6,8 +6,8 @@ The screenshots use invented demo chats.
 
 ## 1. Open the Chats view
 
-Open the Explorer (`Ctrl+Shift+E`, or `Cmd+Shift+E` on macOS). The **Chats (Axyome Lite)** section lists every chat
-it found:
+Click the **Axyome Lite** icon in the activity bar, the bar of icons at the far left of VS Code. The sidebar shows the
+dashboard, and under it the **Chats** section. Expand **Chats**: it lists every chat it found:
 
 - first by assistant (Copilot, Claude Code, Codex), with the number of chats;
 - then by project folder;
@@ -54,8 +54,8 @@ See [Share a chat safely](tutorials/share-a-chat-safely.md).
 
 ## 5. Open your dashboard
 
-The Axyome Lite item at the bottom right of VS Code shows today's prompts and tokens. Click it (or the chart button
-of the Chats view) to open the dashboard on **Home**: today against yesterday, your Codex limit, your streak, and this
+The Axyome Lite item at the bottom right of VS Code shows today's prompts and tokens. Click it (or the Axyome Lite icon
+in the activity bar) to open the dashboard on **Home**: today against yesterday, your Codex limit, your streak, and this
 week against last week. The other tabs show when you code with AI, your tokens per assistant and per model, Copilot
 credits, the files your AI edited, your projects and your limits, for today or the last 7, 30 or 90 days. See
 [Your AI coding dashboard](tutorials/your-ai-coding-dashboard.md).

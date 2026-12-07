@@ -45,8 +45,8 @@ axyome-lite --help
 
 ## Check that it works
 
-In VS Code, open the Explorer (`Ctrl+Shift+E` or `Cmd+Shift+E`). A **Chats (Axyome Lite)** section appears under
-your files. If it is empty, run **Axyome Lite: Where are my chats?** from the Command Palette (`Ctrl+Shift+P` or
+In VS Code, click the **Axyome Lite** icon in the activity bar, the bar of icons at the far left. The dashboard opens in
+the sidebar, with a **Chats** section under it. If it is empty, run **Axyome Lite: Where are my chats?** from the Command Palette (`Ctrl+Shift+P` or
 `Cmd+Shift+P`): it lists every folder it checked.
 
 Next: [the first five minutes](onboarding.md).

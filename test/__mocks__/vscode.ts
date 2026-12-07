@@ -6,7 +6,7 @@ import * as path from 'path';
 
 export interface Recorded { name: string; args: unknown[] }
 
-export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: string; openFolder?: string; config?: Record<string, unknown>; pick?: string } = {}) {
+export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: string; openFolder?: string; config?: Record<string, unknown>; pick?: string; cancelAfterReports?: number } = {}) {
     const calls: Recorded[] = [];
     const commands = new Map<string, (...a: unknown[]) => unknown>();
     const state = new Map<string, unknown>();
@@ -39,10 +39,41 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
         constructor(readonly label: string, readonly collapsibleState: number) {}
     }
 
-    const panels: { html: string; disposeHandlers: (() => void)[]; revealed: number; messageHandlers: ((m: unknown) => void)[]; posted: unknown[]; options: unknown }[] = [];
+    const panels: { html: string; disposeHandlers: (() => void)[]; revealed: number; messageHandlers: ((m: unknown) => void)[]; posted: unknown[]; options: unknown; viewType?: string; visible?: boolean; reloads?: number }[] = [];
+    /** Webview view providers (SV-*), and the views they resolved: `<id>.focus` resolves or shows one. */
+    const viewProviders = new Map<string, { resolveWebviewView(view: unknown, ctx: unknown, token: unknown): unknown }>();
+    const views = new Map<string, (typeof panels)[number]>();
+    const focusView = async (id: string): Promise<void> => {
+        const known = views.get(id);
+        if (known) {
+            known.revealed += 1;
+            // A hidden view without retainContextWhenHidden reloads its page when shown (the test posts `ready`).
+            if (!known.visible) { known.visible = true; known.reloads = (known.reloads ?? 0) + 1; }
+            return;
+        }
+        const provider = viewProviders.get(id);
+        if (!provider) { return; }
+        const p: (typeof panels)[number] = { html: '', disposeHandlers: [], revealed: 1, messageHandlers: [], posted: [], options: undefined, viewType: id, visible: true, reloads: 0 };
+        panels.push(p);
+        views.set(id, p);
+        const view = {
+            webview: {
+                get html() { return p.html; }, set html(v: string) { p.html = v; },
+                get options() { return p.options; }, set options(v: unknown) { p.options = v; },
+                onDidReceiveMessage: (h: (m: unknown) => void) => { p.messageHandlers.push(h); return { dispose: () => undefined }; },
+                postMessage: async (m: unknown): Promise<boolean> => { p.posted.push(m); return true; },
+                cspSource: 'vscode-webview://mock',
+            },
+            get visible() { return p.visible === true; },
+            onDidDispose: (h: () => void) => { p.disposeHandlers.push(h); return { dispose: () => undefined }; },
+        };
+        await provider.resolveWebviewView(view, { state: undefined }, { isCancellationRequested: false });
+    };
     /** Status-bar items as created (LD-7): what the item shows, and whether it is shown or disposed. */
     const statusItems: { id: string; alignment: number; priority: number | undefined; name?: string; text: string; tooltip?: string; command?: string; shown: boolean; disposed: boolean }[] = [];
     const windowStateListeners: ((s: { focused: boolean }) => void)[] = [];
+    /** window.withProgress runs (PB-*): the options and every report. `cancelAfterReports` presses Cancel. */
+    const progressRuns: { options: { location: unknown; title?: string; cancellable?: boolean }; reports: { increment?: number; message?: string }[] }[] = [];
     const configListeners: ((e: { affectsConfiguration(s: string): boolean }) => void)[] = [];
 
     const api = {
@@ -50,7 +81,12 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
         commandsRegistered: commands,
         globalStateMap: state,
         panels,
+        views,
+        /** Hides a resolved view (the user switched to another sidebar): its page is gone until shown again. */
+        hideView: (id: string): void => { const v = views.get(id); if (v) { v.visible = false; } },
         statusItems,
+        progressRuns,
+        ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
         /** Fires window.onDidChangeWindowState. */
         fireWindowState: (focused: boolean): void => { for (const l of [...windowStateListeners]) { l({ focused }); } },
         /** Fires workspace.onDidChangeConfiguration for one setting. */
@@ -69,6 +105,7 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
             registerCommand: (id: string, fn: (...a: unknown[]) => unknown) => { commands.set(id, fn); return { dispose: () => commands.delete(id) }; },
             executeCommand: async (id: string, ...args: unknown[]): Promise<unknown> => {
                 calls.push({ name: 'commands.executeCommand', args: [id, ...args] });
+                if (id.endsWith('.focus') && viewProviders.has(id.slice(0, -'.focus'.length))) { return focusView(id.slice(0, -'.focus'.length)); }
                 const fn = commands.get(id);
                 return fn ? fn(...args) : undefined;
             },
@@ -79,6 +116,11 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
         },
         window: {
             registerTreeDataProvider: (id: string, p: unknown) => { calls.push({ name: 'window.registerTreeDataProvider', args: [id, p] }); return { dispose: () => undefined }; },
+            registerWebviewViewProvider: (id: string, p: { resolveWebviewView(view: unknown, ctx: unknown, token: unknown): unknown }, options?: unknown) => {
+                calls.push({ name: 'window.registerWebviewViewProvider', args: [id, p, options] });
+                viewProviders.set(id, p);
+                return { dispose: () => { viewProviders.delete(id); } };
+            },
             showInformationMessage: async (msg: string, ...items: string[]): Promise<string | undefined> => { calls.push({ name: 'window.showInformationMessage', args: [msg, ...items] }); return opts.pick; },
             showWarningMessage: async (msg: string): Promise<undefined> => { calls.push({ name: 'window.showWarningMessage', args: [msg] }); return undefined; },
             showErrorMessage: async (msg: string): Promise<undefined> => { calls.push({ name: 'window.showErrorMessage', args: [msg] }); return undefined; },
@@ -100,6 +142,13 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
                 };
                 statusItems.push(item);
                 return item;
+            },
+            withProgress: async <R>(options: { location: unknown; title?: string; cancellable?: boolean }, task: (p: { report(v: { increment?: number; message?: string }): void }, t: { readonly isCancellationRequested: boolean }) => Promise<R>): Promise<R> => {
+                calls.push({ name: 'window.withProgress', args: [options] });
+                const run = { options, reports: [] as { increment?: number; message?: string }[] };
+                progressRuns.push(run);
+                const token = { get isCancellationRequested(): boolean { return opts.cancelAfterReports !== undefined && run.reports.length >= opts.cancelAfterReports; } };
+                return task({ report: (v) => { run.reports.push(v); } }, token);
             },
             onDidChangeWindowState: (l: (s: { focused: boolean }) => void) => {
                 windowStateListeners.push(l);

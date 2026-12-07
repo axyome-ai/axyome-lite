@@ -21,7 +21,8 @@ import { WEEKDAY_SHORT } from './usage/patterns';
 import { aggregateUsage, type Period, type UsageData } from './usage/aggregate';
 import { windowLabel } from './usage/codex-limits';
 import { chatsAtRisk, readCleanupPeriod } from './usage/retention';
-import { scanUsage, usageRefs } from './usage/scan';
+import { scanUsage, usageRefs, type ScanProgress } from './usage/scan';
+import { cliProgressBar } from './render/progress-text';
 import { formatTokens } from './vscode/dashboard';
 
 declare const __LITE_VERSION__: string | undefined;
@@ -34,6 +35,32 @@ export interface CliIo {
     now?: number;
     writeFile?: (file: string, text: string) => void;
     exists?: (file: string) => boolean;
+    /** stderr is a terminal: the scan draws its progress line there (PB-11). Never set for pipes or CI. */
+    errIsTTY?: boolean;
+    /** The clock for the progress line (tests). */
+    clock?: () => number;
+}
+
+/** CLI_PROGRESS_EVERY_MS: the line is redrawn at most this often, and once at the end before it is cleared. */
+export const CLI_PROGRESS_EVERY_MS = 250;
+
+/** A progress line on stderr, redrawn in place with "\r"; undefined when stderr is not a terminal. */
+export function cliProgress(io: CliIo): { onProgress: (p: ScanProgress) => void; end: () => void } | undefined {
+    if (!io.errIsTTY) { return undefined; }
+    const clock = io.clock ?? Date.now;
+    const started = clock();
+    let last = -Infinity;
+    let width = 0;
+    const draw = (line: string): void => { io.err(`\r${line.padEnd(width)}`); width = Math.max(width, line.length); };
+    return {
+        onProgress: (p) => {
+            const t = clock();
+            if (p.done < p.total && t - last < CLI_PROGRESS_EVERY_MS) { return; }
+            last = t;
+            draw(cliProgressBar({ ...p, elapsedMs: t - started }));
+        },
+        end: () => { if (width > 0) { io.err(`\r${' '.repeat(width)}\r`); } },
+    };
 }
 
 const HELP = `axyome-lite ${'{version}'}: find, open and export your Copilot, Claude Code and Codex chats.
@@ -103,7 +130,9 @@ export function periodArg(args: string[], cmd: string): { period: Period } | { e
 async function cliUsage(io: CliIo, period: Period, which: Assistant | undefined): Promise<{ data: UsageData; d: Awaited<ReturnType<typeof discoverAll>>; now: number }> {
     const now = io.now ?? Date.now();
     const d = await discoverAll(io.discover);
-    const scan = await scanUsage(usageRefs(d), {});
+    const bar = cliProgress(io);
+    const scan = await scanUsage(usageRefs(d), {}, bar ? { onProgress: bar.onProgress } : {});
+    bar?.end();
     const byId = new Map(d.sessions.map((s) => [s.id, s]));
     const data = aggregateUsage(Object.values(scan.files), {
         period, now, assistants: which ? [which] : undefined,
@@ -359,6 +388,7 @@ if (require.main === module) {
     void runCli(process.argv.slice(2), {
         out: (s) => process.stdout.write(s),
         err: (s) => process.stderr.write(s),
+        errIsTTY: process.stderr.isTTY === true,
         discover: { home: os.homedir(), extraVsCodeUserDirs: (process.env.AXYOME_LITE_EXTRA_DIRS ?? '').split(path.delimiter).filter(Boolean) },
     }).then((code) => { process.exitCode = code; });
 }

@@ -116,3 +116,23 @@ describe('wrapped stats', () => {
         expect(t.filesRead).toBe(0);
     });
 });
+
+describe('wrappedTokens progress (PB-10)', () => {
+    it('PB-T10 onProgress rises to the total; an abort stops early with the totals so far', async () => {
+        const h = makeTmpHome();
+        const d = await discoverAll({ platform: 'linux', env: {}, home: h.home });
+        const year = new Date(NOW_MS).getFullYear();
+        const refs = d.sessions.map((s) => ({ ...s, mtimeMs: NOW_MS - 3600_000 }));
+        const seen: [number, number][] = [];
+        const t = await wrappedTokens(refs, { year, now: NOW_MS, onProgress: (done, total) => seen.push([done, total]) });
+        const total = refs.filter((r) => r.assistant !== 'copilot').length;
+        expect(total).toBeGreaterThan(1);
+        expect(seen.map(([, n]) => n)).toEqual(seen.map(() => total));
+        expect(seen.map(([x]) => x)).toEqual(Array.from({ length: total }, (_, i) => i + 1));
+        expect(t.filesRead).toBe(total);
+        // an abort after the first file
+        const signal = { aborted: false };
+        const cut = await wrappedTokens(refs, { year, now: NOW_MS, signal, onProgress: () => { signal.aborted = true; } });
+        expect(cut.filesRead).toBe(1);
+    });
+});

@@ -1,4 +1,4 @@
-/** Axyome Lite activation: the Chats view, the dashboard panel, the status-bar item and the commands. */
+/** Axyome Lite activation: Lite's sidebar (the dashboard view and the Chats tree), the status-bar item and the commands. */
 // Type-only: the runtime module is loaded in activate(), so tests can inject the API (no vitest alias config).
 import type * as vscode from 'vscode';
 import * as fs from 'fs';
@@ -11,6 +11,7 @@ import { renderWrappedSvg, wrappedSummaryText } from './render/wrapped-svg';
 import { showWrappedPanel } from './vscode/wrapped-panel';
 import { ChatsTreeProvider, type ChatNode } from './vscode/chats-tree';
 import { ChatsPanel, type PanelDeps } from './vscode/chats-panel';
+import { DASHBOARD_VIEW, DashboardViewProvider } from './vscode/dashboard-view';
 import { copyChat, exportChat, openPreview, openSource, readSettings, type ActionDeps } from './vscode/actions';
 import { ConversationDocumentProvider, PREVIEW_SCHEME } from './vscode/preview';
 import { xmHandoff } from './vscode/xm-handoff';
@@ -54,7 +55,9 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
 
     const refresh = async (): Promise<Discovery> => {
         const s = readSettings(api);
-        discovery = await discoverAll({ extraVsCodeUserDirs: s.extra, codexHomeSetting: s.codexHome });
+        const list = (): Promise<Discovery> => discoverAll({ extraVsCodeUserDirs: s.extra, codexHomeSetting: s.codexHome });
+        // PB-7: VS Code's own progress line on the Chats view while every store is listed.
+        discovery = api.window.withProgress ? await api.window.withProgress({ location: { viewId: 'axyomeLite.chats' } }, list) : await list();
         tree.setSessions(discovery.sessions);
         return discovery;
     };
@@ -86,17 +89,23 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
 
     context.subscriptions.push(
         api.window.registerTreeDataProvider('axyomeLite.chats', tree),
+        // SV-2, SV-3: the dashboard docked in Lite's own sidebar, as a webview view.
+        api.window.registerWebviewViewProvider(DASHBOARD_VIEW, new DashboardViewProvider(panelDeps)),
         api.workspace.registerTextDocumentContentProvider(PREVIEW_SCHEME, docs),
         api.commands.registerCommand('axyomeLite.showChats', async () => { await api.commands.executeCommand('axyomeLite.chats.focus'); }),
         api.commands.registerCommand('axyomeLite.openChats', async () => { await ChatsPanel.show(panelDeps, 'chats'); }),
-        api.commands.registerCommand('axyomeLite.refresh', async () => { await refresh(); }),
+        api.commands.registerCommand('axyomeLite.refresh', async () => {
+            const d = await refresh();
+            const panel = ChatsPanel.current;
+            if (panel && !panel.isDisposed) { panel.sessionsChanged(d); }
+        }),
         api.commands.registerCommand('axyomeLite.whereAreMyChats', async () => {
             const uri = api.Uri.parse(docs.put('where-are-my-chats.md', whereReportMarkdown(await current())));
             const doc = await api.workspace.openTextDocument(uri);
             await api.languages.setTextDocumentLanguage(doc, 'markdown');
             await api.window.showTextDocument(doc, { preview: true });
         }),
-        // A click on a chat: the Chats panel, or VS Code's Markdown preview (setting axyomeLite.openChatIn).
+        // A click on a chat: the dashboard's Chats tab, or VS Code's Markdown preview (setting axyomeLite.openChatIn).
         api.commands.registerCommand('axyomeLite.openConversation', withRef(async (ref) => {
             if (readSettings(api).openChatIn === 'panel') { await ChatsPanel.show(panelDeps, 'chats', ref.id); } else { await openPreview(actions, ref); }
         })),
@@ -112,7 +121,22 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
             const year = new Date(now).getFullYear();
             const stats = collectWrapped(d.sessions, { year });
             if (stats.total === 0) { void api.window.showInformationMessage(`Axyome Lite: no chats found for ${year} on this machine.`); return; }
-            const tokens = await wrappedTokens(d.sessions, { year, now, claudeSubagentFiles: d.claudeSubagents });
+            // PB-10: reading the year's chats for tokens shows a notification with its count and Cancel.
+            const read = (onProgress?: (done: number, total: number) => void, signal?: { aborted: boolean }): ReturnType<typeof wrappedTokens> =>
+                wrappedTokens(d.sessions, { year, now, claudeSubagentFiles: d.claudeSubagents, onProgress, signal });
+            let cancelled = false;
+            const tokens = !api.window.withProgress ? await read() : await api.window.withProgress(
+                { location: api.ProgressLocation.Notification, title: `Axyome Lite: My AI coding year ${year}`, cancellable: true },
+                (progress, token) => {
+                    let last = 0;
+                    const signal = { get aborted(): boolean { cancelled = token.isCancellationRequested; return cancelled; } };
+                    return read((done, total) => {
+                        if (total > 0) { progress.report({ increment: (100 * (done - last)) / total, message: `Reading your ${year} chats: ${done} of ${total}` }); }
+                        last = done;
+                    }, signal);
+                },
+            );
+            if (cancelled) { return; }
             showWrappedPanel(api, {
                 svg: renderWrappedSvg(stats, tokens),
                 text: wrappedSummaryText(stats, tokens),

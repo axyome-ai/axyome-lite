@@ -1,11 +1,13 @@
 /** SC-1…SC-4: the usage scan, in process and in a real worker thread. */
 import { build } from 'esbuild';
+import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as path from 'path';
+import type { Worker } from 'worker_threads';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { scanUsage, type ScanProgress } from '../src/usage/scan';
 import { summarizeFile, type UsageRef } from '../src/usage/summary';
-import { UsageService } from '../src/usage/worker';
+import { runWorker, UsageService, WORKER_KIND, type WorkerOut } from '../src/usage/worker';
 import { FIXTURES, tmpDir } from './helpers';
 
 const ROOT = path.join(__dirname, '..');
@@ -70,4 +72,59 @@ describe('UsageService with a real worker', () => {
         expect(again.read).toBe(0);
         expect(again.fromCache).toBe(3);
     }, 60_000);
+});
+
+/** A worker the test drives by hand: what it "posts" is emitted on `message`. */
+class FakeWorker extends EventEmitter {
+    terminated = false;
+    terminate(): Promise<number> { this.terminated = true; return Promise.resolve(0); }
+}
+
+describe('UsageService progress (PB-3)', () => {
+    it('PB-T5 a caller that joins a running quiet scan gets its progress at once and every later one', async () => {
+        const w = new FakeWorker();
+        const svc = new UsageService({ storageDir: tmpDir('lite-storage-'), workerPath: 'fake', cacheEnabled: () => false, createWorker: () => w as unknown as Worker });
+        // The status bar's scan: quiet, no progress callback.
+        const first = svc.summaries(refs(), undefined, { quiet: true });
+        await new Promise((r) => setImmediate(r));
+        w.emit('message', { type: 'progress', progress: { done: 1, total: 3, fromCache: 0 } });
+        // The dashboard opens while it runs.
+        const seen: string[] = [];
+        const second = svc.summaries(refs(), (p) => seen.push(`${p.done}/${p.total}`));
+        expect(seen).toEqual(['1/3']);
+        w.emit('message', { type: 'progress', progress: { done: 2, total: 3, fromCache: 0 } });
+        w.emit('message', { type: 'progress', progress: { done: 3, total: 3, fromCache: 0 } });
+        w.emit('message', { type: 'done', files: {}, read: 3, fromCache: 0, aborted: false });
+        const [a, b] = await Promise.all([first, second]);
+        expect(seen).toEqual(['1/3', '2/3', '3/3']);
+        expect(b).toBe(a);
+        // No listener is left: a later scan does not call the old callback.
+        const w2 = new FakeWorker();
+        const svc2 = svc as unknown as { opts: { createWorker: () => FakeWorker } };
+        svc2.opts.createWorker = () => w2;
+        const third = svc.summaries(refs());
+        await new Promise((r) => setImmediate(r));
+        w2.emit('message', { type: 'progress', progress: { done: 1, total: 3, fromCache: 0 } });
+        w2.emit('message', { type: 'done', files: {}, read: 3, fromCache: 0, aborted: false });
+        await third;
+        expect(seen).toEqual(['1/3', '2/3', '3/3']);
+    });
+
+    it('PB-T6 runWorker in quiet mode posts throttled progress, the last one, and no per-file summary', async () => {
+        const many: UsageRef[] = Array.from({ length: 50 }, (_, i) => ({ ...refs()[i % 3], id: `x:${i}` }));
+        // A clock that stands still: within one 250 ms window only the first and the last progress are posted.
+        const posts: WorkerOut[] = [];
+        await runWorker({ kind: WORKER_KIND, refs: many, cached: {}, quiet: true }, (m) => posts.push(m), () => undefined, () => 1000);
+        expect(posts.filter((m) => m.type === 'summary')).toHaveLength(0);
+        expect(posts.filter((m) => m.type === 'progress').map((m) => (m.type === 'progress' ? `${m.progress.done}/${m.progress.total}` : ''))).toEqual(['1/50', '50/50']);
+        expect(posts.at(-1)?.type).toBe('done');
+        // A clock moving 100 ms per file: one post every third file (≤ 4 a second), plus the last.
+        const posts2: WorkerOut[] = [];
+        let t = 0;
+        await runWorker({ kind: WORKER_KIND, refs: many, cached: {}, quiet: true }, (m) => posts2.push(m), () => undefined, () => (t += 100));
+        const done2 = posts2.filter((m) => m.type === 'progress').map((m) => (m.type === 'progress' ? m.progress.done : 0));
+        expect(done2[0]).toBe(1);
+        expect(done2.at(-1)).toBe(50);
+        for (let i = 1; i < done2.length - 1; i++) { expect(done2[i] - done2[i - 1]).toBe(3); }
+    });
 });

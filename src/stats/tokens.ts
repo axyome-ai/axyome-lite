@@ -91,7 +91,11 @@ export function addCodex(usages: readonly CodexTokenUsage[], fromIso: string, to
 
 export async function sumRecentTokens(
     refs: readonly SessionRef[],
-    opts: { hours?: number; now?: number; claudeSubagentFiles?: readonly { file: string; mtimeMs: number }[] } & ReadLinesOptions = {},
+    opts: {
+        hours?: number; now?: number; claudeSubagentFiles?: readonly { file: string; mtimeMs: number }[];
+        /** After each file read: files done of the files in the period (PB-10). */
+        onProgress?: (done: number, total: number) => void;
+    } & ReadLinesOptions = {},
 ): Promise<RecentTokens> {
     const hours = opts.hours ?? 168;
     const now = opts.now ?? Date.now();
@@ -104,6 +108,9 @@ export async function sumRecentTokens(
     let hasClaude = false;
     let hasCodex = false;
     let filesRead = 0;
+    const total = refs.filter((r) => r.assistant !== 'copilot' && r.mtimeMs >= fromMs).length
+        + (opts.claudeSubagentFiles ?? []).filter((s) => s.mtimeMs >= fromMs).length;
+    const tick = (): void => { opts.onProgress?.(filesRead, total); };
     for (const ref of refs) {
         if (ref.assistant === 'copilot') { continue; }
         if (ref.assistant === 'claude') { hasClaude = true; } else { hasCodex = true; }
@@ -117,6 +124,7 @@ export async function sumRecentTokens(
             await readLines(ref.file, (l) => { lines.push(l); }, opts);
             addCodex(codexUsages(lines), fromIso, toIso, codex);
         }
+        tick();
     }
     // Subagent transcripts: same extractor and keys (XM stores them with is_sidechain = 1).
     for (const sub of opts.claudeSubagentFiles ?? []) {
@@ -125,6 +133,7 @@ export async function sumRecentTokens(
         if (opts.signal?.aborted) { break; }
         filesRead += 1;
         await readLines(sub.file, (l) => { sumClaudeLines([l], fromIso, toIso, claudeSeen, claude); }, opts);
+        tick();
     }
     return { hours, claude: hasClaude ? claude : null, codex: hasCodex ? codex : null, copilot: null, filesRead };
 }

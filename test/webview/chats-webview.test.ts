@@ -379,14 +379,17 @@ describe('usage tab', () => {
         app.handle({ type: 'usageProgress', done: 5, total: 20, fromCache: 3 });
         const progress = root.querySelector('.status .progress') as HTMLElement;
         expect(progress.hidden).toBe(false);
-        expect(progress.textContent).toBe('Reading 5 of 20 chats (3 from cache)');
+        // 0.4.1 (PB-2): a bar with the percent; the words come from progressText.
+        expect(progress.textContent).toBe('Reading 5 of 20 chats (3 from cache) · 25 %');
+        expect(progress.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('25');
         app.handle({ type: 'usage', usage: usageView(), partial: true });
         expect(root.querySelectorAll('.sub-overview [data-tile]')).toHaveLength(6);
         expect(progress.hidden).toBe(false);
         expect(root.querySelector('.status .updated')?.textContent).toBe('');
         app.handle({ type: 'usage', usage: usageView({ cacheNote: 'rebuilt' }), partial: false });
         expect(progress.hidden).toBe(true);
-        expect(progress.textContent).toBe('');
+        // No bar left on the five usage tabs (Where and the chat counts have their own, until asked for).
+        expect(root.querySelectorAll(['home', 'activity', 'ai', 'projects', 'limits'].map((t) => `.pane-${t} > .lite-progress`).join(', '))).toHaveLength(0);
         expect(root.querySelector('.status .updated')?.textContent).toBe('Updated 09:41 · 6 chats with usage · cache 1.1 MB · Rebuilt the usage cache');
         expect(root.querySelector('.pane-home')?.textContent).not.toContain('Loading…');
         app.handle({ type: 'usage', usage: usageView({ cacheNote: 'upgraded' }), partial: false });

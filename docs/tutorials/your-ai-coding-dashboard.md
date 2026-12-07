@@ -22,8 +22,9 @@ VS Code window. In the settings, `axyomeLite.statusBar` chooses what it shows: `
 
 ## 2. Open the dashboard
 
-Click the status bar item, or run **Axyome Lite: Open dashboard** from the Command Palette (`Ctrl+Shift+P` or
-`Cmd+Shift+P`). The dashboard opens on **Home**.
+Click the Axyome Lite icon in the activity bar, click the status bar item, or run **Axyome Lite: Open dashboard** from
+the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`). The dashboard opens on **Home**, in its own sidebar. For more
+room, drag it to the bottom panel or the secondary side bar.
 
 ![The Home tab](../images/09-dashboard-home.png)
 

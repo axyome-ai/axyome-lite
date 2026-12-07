@@ -9,11 +9,13 @@ import { LiteError, type Conversation, type SessionRef } from '../src/model';
 import { collectChatStats } from '../src/stats/collect';
 import { CACHE_FILE, type CacheFs } from '../src/usage/cache';
 import { UsageService } from '../src/usage/worker';
-import { ChatsPanel, fillTitles, handleChatsMessage, renderChatsShell, sessionRows, TITLE_BATCH, type PanelDeps } from '../src/vscode/chats-panel';
+import { ChatsPanel, DASHBOARD_VIEW, fillTitles, handleChatsMessage, renderChatsShell, sessionRows, TITLE_BATCH, type PanelDeps } from '../src/vscode/chats-panel';
+import { DashboardViewProvider } from '../src/vscode/dashboard-view';
 import { ChatsTreeProvider } from '../src/vscode/chats-tree';
 import { discoverAll } from '../src/locate';
 import { toWebviewMessage, type Boot, type HostMessage } from '../src/vscode/chats-protocol';
 import { ConversationDocumentProvider } from '../src/vscode/preview';
+import { EXPORT_NOTIFY_COUNT, exportMany } from '../src/vscode/actions';
 import { createMemento, createVscodeMock } from './__mocks__/vscode';
 import { makeTmpHome, tmpDir } from './helpers';
 
@@ -54,7 +56,9 @@ async function setup(opts: { config?: Record<string, unknown>; saveTarget?: stri
         now: () => Date.parse('2026-11-28T12:00:00Z'),
     };
     ChatsPanel.current = undefined;
-    const p = await ChatsPanel.show(deps, 'chats');
+    ChatsPanel.pending = undefined;
+    m.window.registerWebviewViewProvider(DASHBOARD_VIEW, new DashboardViewProvider(deps));
+    const p = (await ChatsPanel.show(deps, 'chats')) as ChatsPanel;
     return { m, p, deps, reads, panel: m.panels[m.panels.length - 1], store };
 }
 
@@ -76,13 +80,13 @@ describe('chats panel shell', () => {
         expect(html).not.toMatch(/https?:\/\//);
     });
 
-    it('PN-P1 one panel with least-privilege options; a second show reveals it', async () => {
+    it('PN-P1 one view with least-privilege options; a second show focuses it and switches the tab', async () => {
         const { m, deps } = await setup();
-        const opts = m.calls.find((c) => c.name === 'window.createWebviewPanel')?.args[3];
-        expect(opts).toEqual({ enableScripts: true, enableFindWidget: true, enableCommandUris: false, localResourceRoots: [] });
+        expect(m.panels[0].options).toEqual({ enableScripts: true, enableCommandUris: false, localResourceRoots: [] });
         await ChatsPanel.show(deps, 'ai', 'claude:one');
-        expect(m.calls.filter((c) => c.name === 'window.createWebviewPanel')).toHaveLength(1);
-        expect(m.panels[0].revealed).toBe(1);
+        expect(m.panels).toHaveLength(1);
+        expect(m.calls.some((c) => c.name === 'window.createWebviewPanel')).toBe(false);
+        expect(m.panels[0].revealed).toBe(2);
         expect(posted(m.panels[0]).at(-1)).toEqual({ type: 'show', tab: 'ai', openId: 'claude:one' });
     });
 });
@@ -384,7 +388,7 @@ describe('chats panel: dashboard actions', () => {
         expect(posted(ok.panel).at(-1)).toEqual({ type: 'saved', what: 'report', files: 1 });
     });
 
-    it('PN-L3 axyomeLite.openDashboard opens the panel on Home', async () => {
+    it('PN-L3 axyomeLite.openDashboard opens the dashboard view on Home', async () => {
         const { activate } = await import('../src/extension');
         ChatsPanel.current = undefined;
         const m = createVscodeMock();
@@ -394,7 +398,7 @@ describe('chats panel: dashboard actions', () => {
         const html = m.panels[0].html;
         const i = html.indexOf('id="boot">') + 10;
         expect((JSON.parse(html.slice(i, html.indexOf('</script>', i))) as Boot).tab).toBe('home');
-        expect(m.calls.find((x) => x.name === 'window.createWebviewPanel')?.args[1]).toBe('Axyome Lite');
+        expect(m.panels[0].viewType).toBe('axyomeLite.dashboard');
         ChatsPanel.current = undefined;
     });
 
@@ -429,5 +433,65 @@ describe('chats panel: dashboard actions', () => {
         expect(await handleChatsMessage(p, { command: 'openFile', index: 7 })).toBe('ignored');
         expect(await handleChatsMessage(p, { command: 'openFile', index: -1 })).toBe('ignored');
         expect(m.calls.filter((c) => c.name === 'workspace.openTextDocument')).toHaveLength(opened);
+    });
+});
+
+describe('progress on the host (PB-5, PB-7, PB-8)', () => {
+    it('PB-T8 fillTitles: every titles post carries done and total; the last has done === total', async () => {
+        const sessions: SessionRef[] = Array.from({ length: 250 }, (_, i) => ({ assistant: 'claude', id: `claude:${i}`, file: `/x/${i}`, size: 1, mtimeMs: i }));
+        const posts: HostMessage[] = [];
+        await fillTitles(sessions, (x) => posts.push(x), { aborted: false }, (r) => ({ title: `t${r.id}` }));
+        const t = posts as Extract<HostMessage, { type: 'titles' }>[];
+        expect(t).toHaveLength(Math.ceil(250 / TITLE_BATCH));
+        expect(t.map((x) => x.total)).toEqual(t.map(() => 250));
+        expect(t.map((x) => x.done)).toEqual(t.map((_, i) => Math.min((i + 1) * TITLE_BATCH, 250)));
+        expect(t.at(-1)?.done).toBe(250);
+    });
+
+    it('PB-T9 exportMany: a notification with one report per chat; Cancel stops after the current chat', async () => {
+        const n = Math.max(EXPORT_NOTIFY_COUNT, 5);
+        const refs: SessionRef[] = Array.from({ length: n }, (_, i) => ({ assistant: 'claude', id: `claude:c${i}aaaaaaa`, file: FIXTURE, size: 2000, mtimeMs: i }));
+        const run = async (cancelAfterReports?: number) => {
+            const folder = tmpDir('lite-export-many-');
+            const m = createVscodeMock({ openFolder: folder, cancelAfterReports });
+            const d: Discovery = { roots: [{ assistant: 'claude', path: tmpDir('lite-store-'), exists: true, files: 1, bytes: 1 }], sessions: refs, editorDirs: [], claudeSubagents: [] };
+            const r = await exportMany({ api: m as unknown as typeof vscodeTypes, docs: new ConversationDocumentProvider(), globalState: createMemento() as unknown as vscodeTypes.Memento, current: async () => d }, refs);
+            return { r, m, files: fs.readdirSync(folder) };
+        };
+        const all = await run();
+        expect(all.r).toMatchObject({ result: 'saved', count: n });
+        expect(all.files).toHaveLength(n);
+        expect(all.m.progressRuns).toHaveLength(1);
+        expect(all.m.progressRuns[0].options).toMatchObject({ location: all.m.ProgressLocation.Notification, cancellable: true });
+        expect(all.m.progressRuns[0].reports.map((x) => x.message)).toEqual(refs.map((_, i) => `Exporting ${i + 1} of ${n} chats`));
+        expect(all.m.progressRuns[0].reports.reduce((a, x) => a + (x.increment ?? 0), 0)).toBeCloseTo(100, 6);
+
+        const cut = await run(2);
+        expect(cut.r.count).toBe(2);
+        expect(cut.files).toHaveLength(2);
+        const info = cut.m.calls.filter((c) => c.name === 'window.showInformationMessage').map((c) => String(c.args[0]));
+        expect(info.some((x) => x.includes(`exported 2 of ${n} chats`) && x.endsWith('(cancelled)'))).toBe(true);
+
+        // below the count: no notification
+        const few = await (async () => {
+            const folder = tmpDir('lite-export-few-');
+            const m = createVscodeMock({ openFolder: folder });
+            const d: Discovery = { roots: [], sessions: refs, editorDirs: [], claudeSubagents: [] };
+            await exportMany({ api: m as unknown as typeof vscodeTypes, docs: new ConversationDocumentProvider(), globalState: createMemento() as unknown as vscodeTypes.Memento, current: async () => d }, refs.slice(0, EXPORT_NOTIFY_COUNT - 1));
+            return m;
+        })();
+        expect(few.progressRuns).toHaveLength(0);
+    });
+
+    it('PB-T15 refresh posts busy on, then off, also when the listing fails', async () => {
+        const { p, panel, deps } = await setup();
+        const before = posted(panel).length;
+        expect(await handleChatsMessage(p, { command: 'refresh' })).toBe('done');
+        const busy = posted(panel).slice(before).filter((x) => x.type === 'busy');
+        expect(busy).toEqual([{ type: 'busy', what: 'listing', on: true }, { type: 'busy', what: 'listing', on: false }]);
+        deps.refresh = async () => { throw new Error('disk gone'); };
+        const before2 = posted(panel).length;
+        await expect(handleChatsMessage(p, { command: 'refresh' })).rejects.toThrow('disk gone');
+        expect(posted(panel).slice(before2).filter((x) => x.type === 'busy')).toEqual([{ type: 'busy', what: 'listing', on: true }, { type: 'busy', what: 'listing', on: false }]);
     });
 });

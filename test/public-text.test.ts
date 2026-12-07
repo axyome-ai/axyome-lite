@@ -80,6 +80,20 @@ describe('public text: dashboard (0.4.0)', () => {
         expect(t).toMatch(/paths of the files your assistants edited[^.]*never chat text/);
         expect(t).toMatch(/every 5 minutes \(every 15 with the cache off\)/);
     });
+
+    it('SV-T9 the README says where the dashboard lives: its own sidebar, from the activity-bar icon', () => {
+        const t = read('README.md');
+        const at = t.indexOf('## Your AI coding dashboard');
+        const section = t.slice(at, t.indexOf('\n## ', at + 5));
+        expect(section).toMatch(/Click the Axyome Lite icon in the activity bar \(the bar of icons at the far left of VS Code\)/);
+        expect(section).toMatch(/The dashboard opens in its own sidebar; for more room, drag\s+it to the bottom panel or the secondary side bar\./);
+        expect(t).toMatch(/A \*\*Chats\*\* view in the Axyome Lite sidebar, under the dashboard/);
+        expect(t).not.toMatch(/Explorer/);
+        // The manifest agrees with the text.
+        const pkg = JSON.parse(read('package.json')) as { contributes: { viewsContainers: { activitybar: { title: string }[] } } };
+        expect(pkg.contributes.viewsContainers.activitybar[0].title).toBe('Axyome Lite');
+        expect(m.scanExport(ROOT, [m.INTERNAL_REF])).toEqual([]);
+    });
 });
 
 describe('public text: wrapped', () => {

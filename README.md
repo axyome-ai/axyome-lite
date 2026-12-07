@@ -23,8 +23,10 @@
 
 ## Your AI coding dashboard
 
-Click the Axyome Lite item in the status bar, or run **Axyome Lite: Open dashboard**. One page, seven tabs, for today or
-the last 7, 30 or 90 days or all time, for one assistant or all three, for one project or all:
+Click the Axyome Lite icon in the activity bar (the bar of icons at the far left of VS Code), click the Axyome Lite item
+in the status bar, or run **Axyome Lite: Open dashboard**. The dashboard opens in its own sidebar; for more room, drag
+it to the bottom panel or the secondary side bar. One page, seven tabs, for today or the last 7, 30 or 90 days or all
+time, for one assistant or all three, for one project or all:
 
 | Tab | What you see |
 |---|---|
@@ -77,14 +79,14 @@ Axyome Lite finds them for you, on Windows, macOS and Linux.
 
 ## Find, read and export every chat
 
-- **Browse.** A **Chats** view in the Explorer: assistant → project → conversation, newest first.
+- **Browse.** A **Chats** view in the Axyome Lite sidebar, under the dashboard: assistant → project → conversation, newest first.
 - **Read.** The **Chats** tab lists every chat beside a reader. Each message shows formatted: lists, tables, quotes and code blocks with a Copy button. Images in chats are never loaded.
 - **Open as Markdown.** Any conversation also opens as a read-only Markdown page, in VS Code's preview or as source.
 - **Export.** Save a conversation as a `.md` file, or copy it as Markdown. Secrets (API keys, tokens, JWTs, IDs, `password=` values) are replaced with `[REDACTED]` by default.
 
 Exports are complete: long replies are never cut.
 
-![The Chats view in the Explorer: Copilot, Claude Code and Codex chats grouped by project, newest first](docs/images/01-chats-view.png)
+![The Chats view in the Axyome Lite sidebar: chats grouped by assistant and project, newest first, with the date and title of each](docs/images/01-chats-view.png)
 
 **Open any chat as Markdown**
 

@@ -396,3 +396,23 @@ describe('runCli report, card, heatmap', () => {
         expect(JSON.parse(card.stdout).period).toBe('today');
     });
 });
+
+describe('the command line progress line (PB-11)', () => {
+    it('PB-T11 usage on a terminal draws a bar on stderr and clears it; piped, stderr is empty; stdout is the same', async () => {
+        const h = makeTmpHome();
+        let t = 0;
+        const tty = io(h, { errIsTTY: true, clock: () => (t += 300) });
+        expect(await runCli(['usage', '--days', '7'], tty)).toBe(0);
+        expect(tty.stderr).toMatch(/^\r\[[#-]{20}\] \d+\/\d+ chats/);
+        expect(tty.stderr).toMatch(/\r\[#{20}\] (\d+)\/\1 chats/);
+        expect(tty.stderr.endsWith('\r')).toBe(true);
+        expect(/\r +\r$/.test(tty.stderr)).toBe(true);
+        const piped = io(h);
+        expect(await runCli(['usage', '--days', '7'], piped)).toBe(0);
+        expect(piped.stderr).toBe('');
+        expect(tty.stdout).toBe(piped.stdout);
+        const json = io(h, { errIsTTY: true, clock: () => (t += 300) });
+        expect(await runCli(['usage', '--days', '7', '--json'], json)).toBe(0);
+        expect(() => JSON.parse(json.stdout)).not.toThrow();
+    });
+});

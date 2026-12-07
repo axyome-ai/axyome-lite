@@ -5,6 +5,7 @@
 import { ASSISTANT_LABEL, ASSISTANTS, type Assistant } from '../model';
 import type { SessionRow } from '../vscode/chats-protocol';
 import { el } from './md-dom';
+import { renderProgress, updateProgress } from './progress';
 
 export const LIST_PAGE = 200;
 export type Bucket = 'TODAY' | 'YESTERDAY' | 'LAST 7 DAYS' | 'LAST 30 DAYS' | 'OLDER';
@@ -57,7 +58,8 @@ export interface ListOptions {
 export interface ChatList {
     readonly el: HTMLElement;
     setSessions(rows: SessionRow[]): void;
-    onTitles(titles: Record<string, string>, projects?: Record<string, string>): void;
+    /** `done`/`total`: how far the titles are read (PB-5); the list's bar shows until they are equal. */
+    onTitles(titles: Record<string, string>, projects?: Record<string, string>, done?: number, total?: number): void;
     setFilter(f: Filter): void;
     getFilter(): Filter;
     select(id: string | undefined): void;
@@ -103,6 +105,11 @@ export function createList(doc: Document, rows0: SessionRow[], filter0: Filter, 
     range.addEventListener('change', () => { filter = { ...filter, range: Number(range.value) }; limit = LIST_PAGE; render(); opts.onFilter?.(filter); });
     bar.appendChild(range);
     root.appendChild(bar);
+    // PB-5: titles still being read (hidden when there is nothing to read).
+    const titlesBar = renderProgress(doc, undefined);
+    titlesBar.classList.add('list-progress');
+    titlesBar.hidden = true;
+    root.appendChild(titlesBar);
 
     const box = el(doc, 'div', 'rows');
     box.setAttribute('role', 'listbox');
@@ -172,7 +179,11 @@ export function createList(doc: Document, rows0: SessionRow[], filter0: Filter, 
     return {
         el: root,
         setSessions(r: SessionRow[]): void { rows = r.slice(); render(); },
-        onTitles(titles: Record<string, string>, projects: Record<string, string> = {}): void {
+        onTitles(titles: Record<string, string>, projects: Record<string, string> = {}, done?: number, total?: number): void {
+            if (done !== undefined && total !== undefined) {
+                titlesBar.hidden = !(total > 0 && done < total);
+                if (!titlesBar.hidden) { updateProgress(titlesBar, { done, total, noun: 'titles' }); }
+            }
             rows = rows.map((r) => {
                 const title = !r.title && titles[r.id] ? titles[r.id] : r.title;
                 const project = projects[r.id] ?? r.project;

@@ -39,6 +39,48 @@ describe('extension', () => {
         expect(c.subscriptions.length).toBeGreaterThanOrEqual(10);
     });
 
+    it('SV-T1 the manifest: Lite\'s own activity-bar container, the dashboard view first, the Chats tree second and collapsed', () => {
+        const root = path.join(__dirname, '..');
+        const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+            files: string[];
+            contributes: {
+                viewsContainers: { activitybar: { id: string; title: string; icon: string }[] };
+                views: Record<string, { id: string; name: string; type?: string; visibility?: string }[]>;
+                menus: { 'view/title': { command: string; when: string }[] };
+            };
+        };
+        const c = pkg.contributes;
+        expect(c.viewsContainers.activitybar).toEqual([{ id: 'axyome-lite', title: 'Axyome Lite', icon: 'resources/axyome-lite-icon.svg' }]);
+        const icon = fs.readFileSync(path.join(root, 'resources', 'axyome-lite-icon.svg'), 'utf8');
+        expect(icon).toContain('viewBox="0 0 24 24"');
+        expect(icon).toContain('currentColor');
+        expect(icon).not.toMatch(/fill="#|stroke="#/); // monochrome: VS Code colours it
+        expect(pkg.files).toContain('resources/axyome-lite-icon.svg'); // shipped in the VSIX and the npm package
+        expect(Object.keys(c.views)).toEqual(['axyome-lite']);
+        expect(c.views['axyome-lite']).toEqual([
+            { type: 'webview', id: 'axyomeLite.dashboard', name: 'Dashboard' },
+            { id: 'axyomeLite.chats', name: 'Chats', visibility: 'collapsed' },
+        ]);
+        const onDashboard = c.menus['view/title'].filter((x) => x.when === 'view == axyomeLite.dashboard').map((x) => x.command);
+        expect(onDashboard).toEqual(['axyomeLite.refresh', 'axyomeLite.whereAreMyChats']);
+    });
+
+    it('SV-T2 activate registers the dashboard view and the Chats tree, and opens no editor tab for the dashboard', async () => {
+        ChatsPanel.current = undefined;
+        const m = createVscodeMock();
+        activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
+        const reg = m.calls.filter((x) => x.name === 'window.registerWebviewViewProvider');
+        expect(reg.map((x) => x.args[0])).toEqual(['axyomeLite.dashboard']);
+        expect(m.calls.some((x) => x.name === 'window.registerTreeDataProvider' && x.args[0] === 'axyomeLite.chats')).toBe(true);
+        for (const cmd of ['axyomeLite.openDashboard', 'axyomeLite.showDashboard', 'axyomeLite.openChats']) {
+            await m.commands.executeCommand(cmd);
+        }
+        expect(m.calls.some((x) => x.name === 'window.createWebviewPanel')).toBe(false);
+        expect(m.calls.filter((x) => x.name === 'commands.executeCommand' && x.args[0] === 'axyomeLite.dashboard.focus')).toHaveLength(3);
+        expect(m.panels).toHaveLength(1);
+        ChatsPanel.current = undefined;
+    });
+
     it('X-2 tree levels: assistants → projects → conversations, with counts', () => {
         const m = createVscodeMock();
         const tree = new ChatsTreeProvider(asApi(m), (r) => ({ title: `T ${r.id}` }));
@@ -175,9 +217,9 @@ describe('open a chat', () => {
         const m = createVscodeMock();
         activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
         await m.commands.executeCommand('axyomeLite.openConversation', node);
-        const create = m.calls.filter((x) => x.name === 'window.createWebviewPanel');
-        expect(create).toHaveLength(1);
-        expect(create[0].args[0]).toBe('axyomeLite.chats');
+        expect(m.calls.some((x) => x.name === 'window.createWebviewPanel')).toBe(false);
+        expect(m.panels).toHaveLength(1);
+        expect(m.panels[0].viewType).toBe('axyomeLite.dashboard');
         expect(bootOf(m.panels[0].html)).toMatchObject({ tab: 'chats', openId: 'claude:fx' });
         expect(m.calls.some((x) => x.name === 'commands.executeCommand' && x.args[0] === 'markdown.showPreview')).toBe(false);
         ChatsPanel.current = undefined;
@@ -191,7 +233,7 @@ describe('open a chat', () => {
         expect(m.panels).toHaveLength(1);
         expect(bootOf(m.panels[0].html).tab).toBe('home');
         expect(m.panels[0].html).toContain("script-src 'nonce-");
-        expect(m.calls.find((x) => x.name === 'window.createWebviewPanel')?.args[0]).toBe('axyomeLite.chats');
+        expect(m.panels[0].viewType).toBe('axyomeLite.dashboard');
         ChatsPanel.current = undefined;
     });
 });
@@ -262,5 +304,36 @@ describe('wrapped panel', () => {
         const inStore = createVscodeMock({ saveTarget: path.join(store, 'card.svg') });
         expect(await handleWrappedMessage(asApi(inStore), { type: 'saveSvg' }, data, [store])).toBe('refused');
         expect(fs.existsSync(path.join(store, 'card.svg'))).toBe(false);
+    });
+});
+
+describe('progress in VS Code (PB-7, PB-10)', () => {
+    it('PB-T16 My AI coding year: a cancellable notification with the count; Cancel opens no panel; listing shows the view progress', async () => {
+        const h = makeTmpHome();
+        const saved = { HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME };
+        process.env.HOME = h.home;
+        delete process.env.CODEX_HOME;
+        try {
+            const d = await discoverAll({ platform: 'linux', home: h.home, env: {} });
+            const at = new Date(Date.now() - 3600_000);
+            for (const s of d.sessions) { fs.utimesSync(s.file, at, at); }
+            const year = new Date().getFullYear();
+            const m = createVscodeMock();
+            activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
+            await m.commands.executeCommand('axyomeLite.showWrapped');
+            expect(m.progressRuns.some((r) => JSON.stringify(r.options.location) === JSON.stringify({ viewId: 'axyomeLite.chats' }))).toBe(true);
+            const run = m.progressRuns.find((r) => r.options.location === m.ProgressLocation.Notification);
+            expect(run?.options).toMatchObject({ cancellable: true, title: `Axyome Lite: My AI coding year ${year}` });
+            const last = run?.reports.at(-1)?.message ?? '';
+            expect(last).toMatch(new RegExp(`^Reading your ${year} chats: (\\d+) of \\1$`));
+            expect(m.calls.filter((c) => c.name === 'window.createWebviewPanel' && c.args[0] === 'axyomeLite.wrapped')).toHaveLength(1);
+
+            const cancel = createVscodeMock({ cancelAfterReports: 1 });
+            activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(cancel));
+            await cancel.commands.executeCommand('axyomeLite.showWrapped');
+            expect(cancel.calls.filter((c) => c.name === 'window.createWebviewPanel' && c.args[0] === 'axyomeLite.wrapped')).toHaveLength(0);
+        } finally {
+            for (const [k, v] of Object.entries(saved)) { if (v === undefined) { delete process.env[k]; } else { process.env[k] = v; } }
+        }
     });
 });

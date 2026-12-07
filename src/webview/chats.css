@@ -1,6 +1,7 @@
-/* The Chats panel. Colours come only from VS Code theme tokens, so light, dark and high-contrast themes all work. */
+/* The dashboard, docked in Lite's sidebar. Colours come only from VS Code theme tokens, so light, dark and high-contrast themes all work. */
+:root { --lite-bg: var(--vscode-sideBar-background, var(--vscode-editor-background)); }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); background: var(--vscode-editor-background); }
+body { margin: 0; padding: 0; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); background: var(--lite-bg); }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 [hidden] { display: none !important; }
@@ -36,7 +37,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 
 .reader { overflow: auto; padding: 0 18px 24px; min-width: 0; }
 .reader-empty { padding: 24px 0; }
-.reader-head { position: sticky; top: 0; padding: 10px 0 8px; background: var(--vscode-editor-background); border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); z-index: 1; }
+.reader-head { position: sticky; top: 0; padding: 10px 0 8px; background: var(--lite-bg); border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); z-index: 1; }
 .reader-title { margin: 0 0 2px; font-size: 1.25em; }
 .reader-meta { font-size: .85em; opacity: .75; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -177,3 +178,42 @@ hr { border: 0; border-top: 1px solid var(--vscode-widget-border, var(--vscode-p
 /* Files touched */
 .file-open { text-align: left; padding: 0; background: none; border: 0; color: var(--vscode-textLink-foreground); overflow-wrap: anywhere; }
 .file-outside { opacity: .8; overflow-wrap: anywhere; }
+
+/* PB-1: one progress bar (determinate fill, or a moving stripe when the total is not known). */
+.lite-progress { margin: 8px 0; }
+.lite-progress .bar { position: relative; height: 4px; overflow: hidden; border-radius: 2px; background: var(--vscode-editorWidget-border, rgba(128, 128, 128, .25)); }
+.lite-progress .fill { height: 100%; width: 0; background: var(--vscode-progressBar-background, #0e70c0); transition: width .25s ease-out; }
+.lite-progress.indeterminate .fill { width: 30%; animation: lite-stripe 1.4s ease-in-out infinite; }
+.lite-progress .label { margin: 6px 0 0; opacity: .85; font-variant-numeric: tabular-nums; }
+.lite-progress.slim { margin: 0 0 8px; }
+.lite-progress.slim .bar { height: 2px; }
+.status > .lite-progress { flex: 1 1 260px; margin: 0; min-width: 200px; }
+.status > .lite-progress .label { margin-top: 3px; font-weight: 600; }
+.list-progress { margin: 4px 0 6px; }
+.list-progress .label { font-size: .9em; }
+@keyframes lite-stripe { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) {
+    .lite-progress .fill { transition: none; }
+    .lite-progress.indeterminate .fill { animation: none; width: 100%; opacity: .45; }
+}
+
+/* SV-4: the narrow layout. In Lite's sidebar the page's viewport is the sidebar (often 260-500 px wide); a view dragged
+   to the bottom panel or made wider keeps the layout above. The 700 px rules above still apply (one column, reader
+   with its Back button). */
+@media (max-width: 519px) {
+    .hdr { padding: 6px 8px 2px; gap: 6px; }
+    .hdr-name { display: none; } /* the view's own title already says Axyome Lite */
+    .hdr-controls { width: 100%; }
+    .hdr-select { flex: 1 1 120px; max-width: none; min-width: 0; }
+    .status { padding: 0 8px 4px; }
+    .tabs { flex-wrap: wrap; padding: 4px 8px 0; }
+    .tab { padding: 4px 7px; }
+    .pane-home, .pane-activity, .pane-ai, .pane-projects, .pane-limits, .pane-where { padding: 10px 10px; }
+    .reader { padding: 0 10px 18px; }
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .heroes { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+    .hero-value { font-size: 1.5em; }
+    .chart, .calendar-wrap { overflow-x: auto; }
+    .chart svg.heatmap, .chart svg.calendar, .calendar-wrap svg.calendar { min-width: 400px; }
+    .subtabs { flex-wrap: wrap; }
+}

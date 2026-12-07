@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.1
+
+**Its own sidebar.** Axyome Lite now has an icon in the activity bar, the bar of icons at the far left of VS Code. A click opens the dashboard there, docked beside your files instead of in an editor tab, with the Chats view under it. The status bar item, **Open dashboard** and a click on a chat open the same sidebar. In a narrow sidebar the header, the tabs and the figures wrap to fit; for more room, drag the dashboard to the bottom panel or the secondary side bar. A sidebar has no find box: to search the text of a chat, click **Open as preview** above it and press `Ctrl+F` there.
+
+**Progress bars.** Every long step now shows how far it has got:
+
+- The dashboard's first reading of your chats shows a bar: "Reading 312 of 1,231 chats", how many came from the cache, and the time left. This also works when the status bar started that reading first; before, the dashboard showed only "Loading…" until the end.
+- The status bar item shows the count while a long first reading runs.
+- The chat list shows a bar while it reads the titles, and opening a chat of 25 MB or more shows one too.
+- Listing your chats shows VS Code's progress line on the view, and a bar in the dashboard when it takes more than half a second.
+- Exporting 5 chats or more, and **My AI Coding Year**, show a notification with the count and a **Cancel** button.
+- `axyome-lite usage`, `report` and `card` draw a progress line on the terminal's error output, which they then clear. Your figures on standard output stay clean, so piping them is unchanged; with the error output redirected, no line is drawn.
+
 ## 0.4.0
 
 **A dashboard.** The Chats panel is now **Axyome Lite**, a dashboard with a header (period, assistant and project, refresh), one status line, and seven tabs:

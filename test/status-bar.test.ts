@@ -5,7 +5,7 @@ import { activate } from '../src/extension';
 import type { FileSummary, HourRow } from '../src/usage/summary';
 import type { UsageScan } from '../src/usage/worker';
 import {
-    FOCUS_MIN_GAP_MS, formatStatusText, formatStatusTooltip, INTERVAL_MS, INTERVAL_NO_CACHE_MS, OPEN_DASHBOARD, STARTUP_DELAY_MS,
+    FOCUS_MIN_GAP_MS, formatProgressText, formatStatusText, formatStatusTooltip, INTERVAL_MS, INTERVAL_NO_CACHE_MS, OPEN_DASHBOARD, PROGRESS_AFTER_MS, STARTUP_DELAY_MS,
     StatusBarController, statusFigures, type StatusFigures, type StatusMode,
 } from '../src/vscode/status-bar';
 import { createMemento, createVscodeMock } from './__mocks__/vscode';
@@ -179,5 +179,44 @@ describe('activate', () => {
         expect(off.commandsRegistered.has(OPEN_DASHBOARD)).toBe(true);
         expect(off.statusItems).toHaveLength(0);
         for (const s of c2.subscriptions) { s.dispose(); }
+    });
+});
+
+describe('StatusBarController progress (PB-4)', () => {
+    beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('PB-T7 a scan that reads files shows "$(sync~spin) n/m" after 2 s, then the figures again', async () => {
+        const usage = Object.assign(fakeUsage([summaryOf('claude', [row('2026-11-20T10', { prompts: 4, requests: 2, input: 1000, output: 500 })])]), {
+            watchers: [] as ((p: { done: number; total: number; fromCache: number }) => void)[],
+            startedAt: undefined as number | undefined,
+            onDidProgress(w: (p: { done: number; total: number; fromCache: number }) => void) { usage.watchers.push(w); return { dispose: () => { usage.watchers.splice(usage.watchers.indexOf(w), 1); } }; },
+            tick(p: { done: number; total: number; fromCache: number }) { for (const w of usage.watchers) { w(p); } },
+        });
+        const { m, c } = controller('today', usage);
+        c.start();
+        await vi.advanceTimersByTimeAsync(STARTUP_DELAY_MS);
+        const item = m.statusItems[0];
+        expect(item.text).toBe('💬 4 · 1.5 K tok');
+        // a scan that reads files: nothing before PROGRESS_AFTER_MS
+        usage.startedAt = Date.now();
+        usage.tick({ done: 10, total: 1231, fromCache: 0 });
+        expect(item.text).toBe('💬 4 · 1.5 K tok');
+        await vi.advanceTimersByTimeAsync(PROGRESS_AFTER_MS);
+        usage.tick({ done: 312, total: 1231, fromCache: 0 });
+        expect(item.text).toBe('$(sync~spin) 312/1,231');
+        expect(formatProgressText({ done: 312, total: 1231, fromCache: 0 })).toBe('$(sync~spin) 312/1,231');
+        expect(item.tooltip).toBe('Axyome Lite: Reading 312 of 1,231 chat files · 25 %');
+        // the scan ends: the figures come back (the last progress, then the result)
+        usage.tick({ done: 1231, total: 1231, fromCache: 0 });
+        expect(item.text).toBe('💬 4 · 1.5 K tok');
+        usage.announce({ files: usage.files, read: 1231, fromCache: 0, savedAt: 0, aborted: false });
+        expect(item.text).toBe('💬 4 · 1.5 K tok');
+        // a warm scan (all from cache) never shows progress
+        usage.startedAt = Date.now() - 10_000;
+        usage.tick({ done: 5, total: 10, fromCache: 10 });
+        expect(item.text).toBe('💬 4 · 1.5 K tok');
+        c.stop();
+        expect(usage.watchers).toHaveLength(0);
     });
 });

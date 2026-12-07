@@ -83,13 +83,17 @@ export interface UsageView extends Omit<UsageData, 'topFilePaths'> {
 
 export type HostMessage =
     | ChatPage
-    | { type: 'titles'; titles: Record<string, string>; projects: Record<string, string> }
+    /** `done`/`total`: titles read so far, for the list's bar (PB-5). */
+    | { type: 'titles'; titles: Record<string, string>; projects: Record<string, string>; done: number; total: number }
     | { type: 'chatError'; id: string; message: string }
     | { type: 'stats'; stats: StatsData }
     | { type: 'where'; markdown: string }
     | { type: 'sessions'; sessions: SessionRow[] }
     | { type: 'show'; tab: Tab; openId?: string; filter?: string }
-    | { type: 'usageProgress'; done: number; total: number; fromCache: number }
+    /** `elapsedMs`: since the scan started, for the time left (PB-2). */
+    | { type: 'usageProgress'; done: number; total: number; fromCache: number; elapsedMs?: number }
+    /** The store listing (Refresh) is running (PB-7). */
+    | { type: 'busy'; what: 'listing'; on: boolean }
     | { type: 'usage'; usage: UsageView; partial: boolean }
     | { type: 'exported'; count: number; folder: string }
     | { type: 'saved'; what: 'card' | 'report'; files: number };

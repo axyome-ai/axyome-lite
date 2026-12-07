@@ -12,6 +12,8 @@ import { windowLabel } from '../usage/codex-limits';
 import type { FileSummary, UsageRef } from '../usage/summary';
 import type { UsageScan } from '../usage/worker';
 import { shortCount } from '../render/wrapped-svg';
+import { progressText } from '../render/progress-text';
+import type { ScanProgress } from '../usage/scan';
 
 type Api = typeof vscodeTypes;
 export type StatusMode = 'today' | 'codex' | 'off';
@@ -24,6 +26,13 @@ export const INTERVAL_MS = 5 * 60_000;
 export const INTERVAL_NO_CACHE_MS = 15 * 60_000;
 /** Focus refreshes no more often than this. */
 export const FOCUS_MIN_GAP_MS = 60_000;
+/** PB-4: a scan that reads files shows its progress in the item once it has run this long. */
+export const PROGRESS_AFTER_MS = 2000;
+
+/** The item's text during a scan (PB-4): "$(sync~spin) 312/1,231". */
+export function formatProgressText(p: ScanProgress): string {
+    return `$(sync~spin) ${Math.round(p.done).toLocaleString('en-US')}/${Math.round(p.total).toLocaleString('en-US')}`;
+}
 
 export interface StatusFigures {
     todayBy: Record<Assistant, DayFigures>;
@@ -82,6 +91,10 @@ export interface StatusUsage {
     readonly scanning: boolean;
     summaries(refs: readonly UsageRef[], onProgress?: undefined, opts?: { quiet?: boolean }): Promise<UsageScan>;
     onDidScan(listener: (scan: UsageScan) => void): { dispose(): void };
+    /** Every scan's progress, whoever started it (PB-4); optional for test doubles. */
+    onDidProgress?(watcher: (p: ScanProgress) => void): { dispose(): void };
+    /** When the running scan started. */
+    readonly startedAt?: number;
 }
 
 export interface StatusBarDeps {
@@ -102,6 +115,8 @@ export class StatusBarController {
     private lastRefresh = 0;
     private readonly subs: { dispose(): void }[] = [];
     private mode: StatusMode = 'off';
+    /** The figures text and tooltip shown before a scan's progress replaced them. */
+    private shown: { text: string; tooltip: string | vscodeTypes.MarkdownString | undefined } | undefined;
 
     constructor(private readonly deps: StatusBarDeps) {}
 
@@ -118,7 +133,9 @@ export class StatusBarController {
         item.tooltip = 'Axyome Lite: reading today\'s chats…';
         item.show();
         this.item = item;
-        this.subs.push(this.deps.usage.onDidScan((scan) => this.show(scan.files)));
+        this.subs.push(this.deps.usage.onDidScan((scan) => { this.shown = undefined; this.show(scan.files); }));
+        const watch = this.deps.usage.onDidProgress?.((p) => this.progress(p));
+        if (watch) { this.subs.push(watch); }
         this.subs.push(api.window.onDidChangeWindowState((s) => {
             if (s.focused && this.now() - this.lastRefresh >= FOCUS_MIN_GAP_MS) { void this.refresh(); }
         }));
@@ -142,8 +159,28 @@ export class StatusBarController {
         try {
             await this.deps.usage.summaries(await this.deps.refs(), undefined, { quiet: true });
         } catch (e) {
+            this.restore();
             this.deps.log?.(`status bar: ${(e as Error).message}`);
         }
+    }
+
+    /** PB-4: a scan that reads files and has run PROGRESS_AFTER_MS shows "$(sync~spin) n/m" until it ends. */
+    private progress(p: ScanProgress): void {
+        const item = this.item;
+        if (!item) { return; }
+        const started = this.deps.usage.startedAt;
+        const elapsedMs = started === undefined ? 0 : this.now() - started;
+        if (p.done >= p.total) { this.restore(); return; }
+        if (p.fromCache >= p.total || elapsedMs < PROGRESS_AFTER_MS) { return; }
+        if (!this.shown) { this.shown = { text: item.text, tooltip: item.tooltip }; }
+        item.text = formatProgressText(p);
+        item.tooltip = `Axyome Lite: ${progressText({ ...p, elapsedMs, noun: 'chat files' })}`;
+    }
+
+    /** Puts back the figures a scan's progress replaced (a scan that failed sends no result). */
+    private restore(): void {
+        if (this.item && this.shown) { this.item.text = this.shown.text; this.item.tooltip = this.shown.tooltip; }
+        this.shown = undefined;
     }
 
     private show(files: readonly FileSummary[]): void {

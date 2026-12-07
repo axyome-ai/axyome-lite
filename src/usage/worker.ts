@@ -12,23 +12,30 @@ import type { FileSummary, UsageRef } from './summary';
 
 export const WORKER_KIND = 'axyome-lite-usage';
 
-/** `quiet`: no progress or per-file posts (the status bar's scans, LD-7). */
+/**
+ * `quiet`: no per-file posts (the status bar's scans, LD-7). Progress is posted in every mode, at most every
+ * `PROGRESS_EVERY_MS` plus the last one, so a dashboard that joins a quiet scan can show it (PB-3).
+ */
 export type WorkerIn = { kind: typeof WORKER_KIND; refs: UsageRef[]; cached: Record<string, FileSummary>; quiet?: boolean };
 export type WorkerOut =
     | { type: 'progress'; progress: ScanProgress }
     | { type: 'summary'; summary: FileSummary }
     | { type: 'done'; files: Record<string, FileSummary>; read: number; fromCache: number; aborted: boolean };
 
+export const PROGRESS_EVERY_MS = 250;
+
 /** The worker body (exported for tests); `post` and `onAbort` are the port. */
-export async function runWorker(input: WorkerIn, post: (m: WorkerOut) => void, onAbort: (fn: () => void) => void): Promise<void> {
+export async function runWorker(input: WorkerIn, post: (m: WorkerOut) => void, onAbort: (fn: () => void) => void, now: () => number = Date.now): Promise<void> {
     let aborted = false;
     onAbort(() => { aborted = true; });
+    let last = -Infinity;
     const res = await scanUsage(input.refs, input.cached, {
         signal: { get aborted() { return aborted; } },
-        ...(input.quiet ? {} : {
-            onProgress: (progress: ScanProgress) => post({ type: 'progress', progress }),
-            onSummary: (summary: FileSummary) => post({ type: 'summary', summary }),
-        }),
+        onProgress: (progress: ScanProgress) => {
+            const t = now();
+            if (progress.done >= progress.total || t - last >= PROGRESS_EVERY_MS) { last = t; post({ type: 'progress', progress }); }
+        },
+        ...(input.quiet ? {} : { onSummary: (summary: FileSummary) => post({ type: 'summary', summary }) }),
     });
     post({ type: 'done', ...res });
 }
@@ -71,6 +78,12 @@ export class UsageService {
     private stopping = false;
     private readonly listeners = new Set<(scan: UsageScan) => void>();
     private last: UsageScan | undefined;
+    /** The running scan's progress callbacks: its starter's and every caller's that joined it (cleared at its end). */
+    private readonly callers = new Set<(p: ScanProgress, partial: FileSummary[]) => void>();
+    /** Follow every scan's progress, whoever started it (the status bar, PB-4). */
+    private readonly watchers = new Set<(p: ScanProgress) => void>();
+    private lastProgress: ScanProgress | undefined;
+    private started = 0;
 
     constructor(private readonly opts: UsageServiceOptions) {}
 
@@ -80,26 +93,49 @@ export class UsageService {
         return { dispose: () => { this.listeners.delete(listener); } };
     }
 
+    /** Called on every scan's progress, whoever started it. */
+    onDidProgress(watcher: (p: ScanProgress) => void): { dispose(): void } {
+        this.watchers.add(watcher);
+        return { dispose: () => { this.watchers.delete(watcher); } };
+    }
+
+    /** When the running scan started (ms), for the time left; undefined when none runs. */
+    get startedAt(): number | undefined { return this.running ? this.started : undefined; }
+
+    /** The running scan's last progress, if one runs. */
+    get progress(): ScanProgress | undefined { return this.running ? this.lastProgress : undefined; }
+
     /** The last completed scan, if any. */
     get lastScan(): UsageScan | undefined { return this.last; }
 
     /** Deletes the cache (the page's Rebuild). */
     rebuild(): void { deleteUsageCache(this.opts.storageDir, this.opts.fs); }
 
-    /** Summaries for `refs`, read from the cache where unchanged. Concurrent calls share one scan. */
+    /**
+     * Summaries for `refs`, read from the cache where unchanged. Concurrent calls share one scan, and a caller that
+     * joins a running scan gets its last progress at once and every later one.
+     */
     summaries(refs: readonly UsageRef[], onProgress?: (p: ScanProgress, partial: FileSummary[]) => void, opts: { quiet?: boolean } = {}): Promise<UsageScan> {
-        if (this.running) { return this.running; }
-        this.running = this.run(refs, onProgress, opts.quiet === true)
+        if (onProgress) { this.callers.add(onProgress); }
+        if (this.running) {
+            if (onProgress && this.lastProgress) { onProgress(this.lastProgress, this.current()); }
+            return this.running;
+        }
+        this.lastProgress = undefined;
+        this.started = this.opts.now?.() ?? Date.now();
+        this.running = this.run(refs, opts.quiet === true)
             .then((scan) => {
                 this.last = scan;
                 for (const l of [...this.listeners]) { try { l(scan); } catch { /* a listener never breaks the scan */ } }
                 return scan;
             })
-            .finally(() => { this.running = undefined; });
+            .finally(() => { this.running = undefined; this.lastProgress = undefined; this.callers.clear(); });
         return this.running;
     }
 
-    private async run(refs: readonly UsageRef[], onProgress: ((p: ScanProgress, partial: FileSummary[]) => void) | undefined, quiet: boolean): Promise<UsageScan> {
+    private current(): FileSummary[] { return Object.values({ ...this.base, ...this.partial }); }
+
+    private async run(refs: readonly UsageRef[], quiet: boolean): Promise<UsageScan> {
         this.stopping = false;
         const enabled = this.opts.cacheEnabled();
         const loaded: Loaded = enabled ? loadUsageCache(this.opts.storageDir, this.opts.fs) : { cache: emptyCache(), rebuilt: false };
@@ -107,8 +143,11 @@ export class UsageService {
         const wanted = new Set(refs.map((r) => r.file));
         this.base = Object.fromEntries(Object.entries(cached).filter(([f]) => wanted.has(f)));
         this.partial = {};
-        const current = (): FileSummary[] => Object.values({ ...this.base, ...this.partial });
-        const progress = (p: ScanProgress): void => { onProgress?.(p, current()); };
+        const progress = (p: ScanProgress): void => {
+            this.lastProgress = p;
+            for (const c of [...this.callers]) { try { c(p, this.current()); } catch { /* a caller never breaks the scan */ } }
+            for (const w of [...this.watchers]) { try { w(p); } catch { /* a watcher never breaks the scan */ } }
+        };
         let res: { files: Record<string, FileSummary>; read: number; fromCache: number; aborted: boolean };
         try {
             res = this.opts.workerPath ? await this.viaWorker(refs, cached, progress, quiet) : await this.inProcess(refs, cached, progress);

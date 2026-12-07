@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 /** DW-1…DW-8 and PN-L4: the 0.4.0 dashboard (LD-1…LD-6), rendered in jsdom with a recording VS Code API. */
-import { beforeEach, describe, expect, it } from 'vitest';
+import * as fs from 'fs';
+import * as path from 'path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { yearCalendar } from '../../src/usage/patterns';
 import type { Boot, UsageView, WebviewMessage } from '../../src/vscode/chats-protocol';
 import { formatTokens } from '../../src/vscode/dashboard';
@@ -8,7 +10,7 @@ import { renderCalendar, renderHeatmap } from '../../src/webview/activity';
 import { renderFilesTouched } from '../../src/webview/files';
 import { renderHome } from '../../src/webview/home';
 import { renderCreditsMonth } from '../../src/webview/limits';
-import { start, type VsApi } from '../../src/webview/main';
+import { BUSY_DELAY_MS, start, type VsApi } from '../../src/webview/main';
 import { ALL, migrateSavedTab, renderShell, type Filters } from '../../src/webview/shell';
 import { credits } from '../../src/webview/usage';
 
@@ -117,6 +119,29 @@ describe('renderShell', () => {
         change(sel('Period'), 'today');
         expect(api.posted.at(-1)).toEqual({ command: 'usage', period: 'today', assistants: ['claude'], project: 'api' });
         expect((api.state as { filters: Filters }).filters).toEqual({ period: 'today', assistant: 'claude', project: 'api' });
+    });
+});
+
+describe('narrow layout (SV-4)', () => {
+    it('SV-T7 the sidebar block applies below 520 px only, and every selector in it matches an element the page renders', () => {
+        const css = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'webview', 'chats.css'), 'utf8');
+        const start = css.indexOf('@media (max-width: 519px) {');
+        expect(start).toBeGreaterThan(0);
+        expect(css.match(/@media \(max-width: 519px\)/g)).toHaveLength(1);
+        const body = css.slice(start, css.indexOf('\n}', start));
+        const rules = [...body.matchAll(/^\s{4}([^{\n]+?)\s*\{([^}]*)\}/gm)].map((r) => ({ selectors: r[1].split(',').map((x) => x.trim()), decl: r[2] }));
+        expect(rules.length).toBeGreaterThanOrEqual(10);
+        // The rules the sidebar needs: the tab bar wraps, the tiles take 2 columns, the charts scroll sideways.
+        const decl = (sel: string): string => rules.find((r) => r.selectors.includes(sel))?.decl ?? '';
+        expect(decl('.tabs')).toContain('flex-wrap: wrap');
+        expect(decl('.tiles')).toContain('repeat(2, minmax(0, 1fr))');
+        expect(decl('.chart')).toContain('overflow-x: auto');
+        // Every selector targets something real (a wrong class name would silently style nothing).
+        const { root } = mount(boot({ tab: 'activity' }));
+        window.dispatchEvent(new window.MessageEvent('message', { data: { type: 'usage', usage: view({ calendar: yearCalendar([['2026-03-01T12', 4]], 2026, 0) }), partial: false } }));
+        for (const tab of ['home', 'ai', 'chats']) { root.querySelector<HTMLButtonElement>(`.tabs [data-tab="${tab}"]`)?.click(); }
+        const missing = rules.flatMap((r) => r.selectors).filter((sel) => document.querySelector(sel) === null);
+        expect(missing).toEqual([]);
     });
 });
 
@@ -249,5 +274,54 @@ describe('migrateSavedTab', () => {
         expect(root.querySelector<HTMLElement>('.pane-home')?.hidden).toBe(true);
         expect(api.posted).toContainEqual({ command: 'stats', days: 30 });
         expect((api.state as { tab: string }).tab).toBe('ai');
+    });
+});
+
+describe('dashboard progress (PB-2, PB-7)', () => {
+    const USAGE = ['home', 'activity', 'ai', 'projects', 'limits'];
+    const paneBar = (root: HTMLElement, t: string) => root.querySelector(`.pane-${t} > .lite-progress`) as HTMLElement | null;
+
+    it('PB-T12 the scan bar in the status row and on every usage tab; slim above partial figures; none at the end', () => {
+        const { app, root } = mount(boot({ tab: 'home' }));
+        // before any progress: an indeterminate bar on each usage tab, no "Loading…" text
+        for (const t of USAGE) { expect(paneBar(root, t)?.classList.contains('indeterminate')).toBe(true); }
+        expect(root.textContent).not.toContain('Loading…');
+        app.handle({ type: 'usageProgress', done: 10, total: 40, fromCache: 0, elapsedMs: 1000 });
+        const status = root.querySelector('.status .progress') as HTMLElement;
+        expect(status.hidden).toBe(false);
+        expect(status.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('25');
+        for (const t of USAGE) {
+            expect(paneBar(root, t)?.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('25');
+            expect(paneBar(root, t)?.querySelector('.label')?.textContent).toBe('Reading 10 of 40 chats · 25 %');
+        }
+        app.handle({ type: 'usage', usage: view(), partial: true });
+        for (const t of USAGE) { expect(paneBar(root, t)?.classList.contains('slim')).toBe(true); }
+        expect(root.querySelector('.pane-home .hero, .pane-home [class*="hero"]')).not.toBeNull();
+        app.handle({ type: 'usageProgress', done: 30, total: 40, fromCache: 0, elapsedMs: 3000 });
+        for (const t of USAGE) { expect(paneBar(root, t)?.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('75'); }
+        app.handle({ type: 'usage', usage: view(), partial: false });
+        for (const t of USAGE) { expect(paneBar(root, t)).toBeNull(); }
+        expect(status.hidden).toBe(true);
+    });
+
+    it('PB-T12b the listing bar shows only when listing takes longer than BUSY_DELAY_MS', () => {
+        vi.useFakeTimers();
+        try {
+            const { app, root } = mount(boot());
+            const busy = root.querySelector('.status .busy') as HTMLElement;
+            app.handle({ type: 'busy', what: 'listing', on: true });
+            vi.advanceTimersByTime(BUSY_DELAY_MS - 1);
+            app.handle({ type: 'busy', what: 'listing', on: false });
+            vi.advanceTimersByTime(1000);
+            expect(busy.hidden).toBe(true);
+            app.handle({ type: 'busy', what: 'listing', on: true });
+            vi.advanceTimersByTime(BUSY_DELAY_MS);
+            expect(busy.hidden).toBe(false);
+            expect(busy.querySelector('.label')?.textContent).toBe('Looking for chats…');
+            app.handle({ type: 'busy', what: 'listing', on: false });
+            expect(busy.hidden).toBe(true);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

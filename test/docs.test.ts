@@ -94,6 +94,21 @@ describe('public docs', () => {
         for (const t of tutorials) { expect(index, t).toContain(`(${path.posix.basename(t)})`); }
     });
 
+    it('SV-T8 the docs place Lite in its own activity-bar sidebar, not the Explorer; the 4 sidebar images exist', () => {
+        const placed = ['README.md', 'docs/install.md', 'docs/onboarding.md', 'docs/tutorials/find-a-lost-chat.md', 'docs/tutorials/your-ai-coding-dashboard.md'];
+        for (const doc of DOCS) {
+            const t = fs.readFileSync(path.join(ROOT, doc), 'utf8');
+            expect(t, doc).not.toMatch(/Explorer/);
+            expect(t, doc).not.toMatch(/Chats \(Axyome Lite\)|Open the Chats panel|Chats panel/);
+        }
+        for (const doc of placed) { expect(fs.readFileSync(path.join(ROOT, doc), 'utf8'), doc).toMatch(/activity bar/); }
+        // A sidebar view has no find box: the docs send people to the preview to search a chat's text.
+        expect(fs.readFileSync(path.join(ROOT, 'docs/tutorials/find-a-lost-chat.md'), 'utf8')).toMatch(/click \*\*Open as preview\*\* above it and press `Ctrl\+F`/);
+        for (const img of ['01-chats-view.png', '05-dashboard.png', '09-dashboard-home.png', '10-dashboard-activity.png']) {
+            expect(IMAGES, img).toContain(`docs/images/${img}`);
+        }
+    });
+
     it('DX-T3b linkTargets and pngChunkTypes read what they should', () => {
         expect(linkTargets('![a [b]](x/y.png) [c](../z.md#h) <img src="q.png" />\n```\n[no](skip.md)\n```')).toEqual(['x/y.png', '../z.md#h', 'q.png']);
         expect(() => pngChunkTypes(Buffer.from('GIF89a'))).toThrow(/not a PNG/);

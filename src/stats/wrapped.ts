@@ -100,12 +100,16 @@ export function collectWrapped(refs: readonly SessionRef[], opts: { year: number
  */
 export async function wrappedTokens(
     refs: readonly SessionRef[],
-    opts: { year: number; now?: number; signal?: { aborted: boolean }; claudeSubagentFiles?: readonly { file: string; mtimeMs: number }[] },
+    opts: {
+        year: number; now?: number; signal?: { aborted: boolean }; claudeSubagentFiles?: readonly { file: string; mtimeMs: number }[];
+        /** Files read of the year's files (PB-10). */
+        onProgress?: (done: number, total: number) => void;
+    },
 ): Promise<RecentTokens> {
     const start = new Date(opts.year, 0, 1).getTime();
     const end = Math.min(opts.now ?? Date.now(), new Date(opts.year + 1, 0, 1).getTime());
     const hours = Math.max(0, (end - start) / 3_600_000);
-    return sumRecentTokens(refs, { hours, now: end, signal: opts.signal, claudeSubagentFiles: opts.claudeSubagentFiles });
+    return sumRecentTokens(refs, { hours, now: end, signal: opts.signal, claudeSubagentFiles: opts.claudeSubagentFiles, onProgress: opts.onProgress });
 }
 
 /** True when there are Claude Code chats and none of them was last changed more than 31 days ago. */

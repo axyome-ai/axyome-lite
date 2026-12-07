@@ -6,13 +6,20 @@ import { ASSISTANT_LABEL } from '../model';
 import { parseMarkdown } from '../render/md-blocks';
 import type { ChatPage, WebviewMessage } from '../vscode/chats-protocol';
 import { el, renderBlocks } from './md-dom';
+import { renderProgress } from './progress';
+
+/** A chat this large shows a bar while it opens (PB-6); set from timings on a large chat history. */
+export const OPEN_BAR_BYTES = 25 * 1024 * 1024;
+/** No bar before this: a chat that opens sooner never flashes one. */
+export const OPEN_BAR_DELAY_MS = 300;
 
 export interface Reader {
     readonly el: HTMLElement;
     readonly openId: string | undefined;
     render(page: ChatPage): void;
     error(id: string, message: string): void;
-    loading(id: string): void;
+    /** `size`: the chat file's size; at OPEN_BAR_BYTES or more a bar shows after OPEN_BAR_DELAY_MS. */
+    loading(id: string, size?: number): void;
     clear(): void;
 }
 
@@ -36,8 +43,11 @@ export function createReader(doc: Document, post: (m: WebviewMessage) => void, o
     let openId: string | undefined;
     let turnsBox: HTMLElement | undefined;
     let moreBtn: HTMLButtonElement | undefined;
+    let barTimer: ReturnType<typeof setTimeout> | undefined;
+    const stopBar = (): void => { if (barTimer !== undefined) { clearTimeout(barTimer); barTimer = undefined; } };
 
     const placeholder = (text: string): void => {
+        stopBar();
         root.textContent = '';
         root.appendChild(el(doc, 'p', 'reader-empty', text));
     };
@@ -52,6 +62,7 @@ export function createReader(doc: Document, post: (m: WebviewMessage) => void, o
     };
 
     function header(page: ChatPage): void {
+        stopBar();
         root.textContent = '';
         const head = el(doc, 'div', 'reader-head');
         const back = el(doc, 'button', 'back', '← Chats');
@@ -119,7 +130,19 @@ export function createReader(doc: Document, post: (m: WebviewMessage) => void, o
         get openId() { return openId; },
         render,
         error(id: string, message: string): void { openId = id; placeholder(message); },
-        loading(id: string): void { openId = id; placeholder('Opening…'); turnsBox = undefined; },
+        loading(id: string, size?: number): void {
+            openId = id;
+            placeholder('Opening…');
+            turnsBox = undefined;
+            if (size !== undefined && size >= OPEN_BAR_BYTES) {
+                barTimer = setTimeout(() => {
+                    barTimer = undefined;
+                    if (openId !== id) { return; }
+                    root.textContent = '';
+                    root.appendChild(renderProgress(doc, undefined, { label: `Opening a ${formatSize(size)} chat…` }));
+                }, OPEN_BAR_DELAY_MS);
+            }
+        },
         clear(): void { openId = undefined; turnsBox = undefined; placeholder('Pick a chat on the left to read it here.'); },
     };
 }

@@ -8,6 +8,7 @@ import { ASSISTANT_LABEL, ASSISTANTS, type Assistant } from '../model';
 import type { StatsData } from '../vscode/chats-protocol';
 import { formatBytes } from '../vscode/dashboard';
 import { el } from './md-dom';
+import { renderProgress } from './progress';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const BAR_W = 320;
@@ -152,7 +153,7 @@ export interface StatsView {
 /** The chats figures (U-11), shown in AI › Overview: chats and storage by assistant, and the largest chats. */
 export function createStats(doc: Document, onOpenChat: (id: string) => void): StatsView {
     const root = el(doc, 'div', 'stats');
-    root.appendChild(el(doc, 'p', 'note', 'Loading…'));
+    root.appendChild(renderProgress(doc, undefined, { label: 'Counting your chats…' }));
     return {
         el: root,
         render(st: StatsData): void {

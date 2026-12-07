@@ -1,6 +1,7 @@
 /**
- * The dashboard panel "Axyome Lite" (LD-1): Home, a filterable list of every chat with a reader that shows each
- * message's Markdown formatted, Activity, AI, Projects, Limits and the "Where are my chats?" report.
+ * The dashboard "Axyome Lite" (LD-1): Home, a filterable list of every chat with a reader that shows each
+ * message's Markdown formatted, Activity, AI, Projects, Limits and the "Where are my chats?" report. It lives in a
+ * webview view in Lite's own activity-bar container (SV-3; DashboardViewProvider), not in an editor tab.
  *
  * The page runs one script, inlined with a nonce; it loads nothing and has no network access. Chat text reaches it
  * as data and is rendered with textContent only. The page names chats by id; this side checks each id against its own
@@ -62,6 +63,8 @@ export interface UsageSource {
     summaries(refs: readonly UsageRef[], onProgress?: (p: ScanProgress, partial: FileSummary[]) => void): Promise<UsageScan>;
     rebuild(): void;
     abort(): void;
+    /** When the running scan started; optional so test doubles may leave it out. */
+    readonly startedAt?: number;
 }
 
 /** How often a first scan posts partial figures to the page. */
@@ -112,16 +115,34 @@ export async function fillTitles(
             if (l.project) { projects[s.id] = l.project; }
         }
         if (signal.aborted) { return; }
-        post({ type: 'titles', titles, projects });
+        post({ type: 'titles', titles, projects, done: Math.min(i + TITLE_BATCH, todo.length), total: todo.length });
         await new Promise<void>((r) => setImmediate(r));
     }
 }
 
 const ALLOWED_LINK = new Set(['http:', 'https:', 'mailto:']);
 
+/** The dashboard's view in Lite's activity-bar container (SV-2). */
+export const DASHBOARD_VIEW = 'axyomeLite.dashboard';
+
+/** What hosts the page: the sidebar view (a WebviewView). Only the parts used here. */
+export interface ChatsHost {
+    readonly webview: Pick<vscodeTypes.Webview, 'html' | 'postMessage' | 'onDidReceiveMessage'>;
+    readonly visible: boolean;
+    onDidDispose(listener: () => void): { dispose(): unknown };
+}
+
+interface ShowRequest { tab: Tab; openId?: string }
+
 export class ChatsPanel {
     static current: ChatsPanel | undefined;
+    /** A show asked for before the view was resolved: the first resolve builds the page on it. */
+    static pending: ShowRequest | undefined;
     private disposed = false;
+    /** A show asked for while the view was hidden: delivered when the reloaded page posts `ready` (SV-3, SV-7). */
+    private pendingShow: ShowRequest | undefined;
+    /** The list the page was built with; a reloaded page gets the current one if it changed since. */
+    private bootDiscovery: Discovery;
     private generation = 0;
     private cache: { key: string; conv: Conversation; turns: ChatTurn[] } | undefined;
     private usageScan: UsageScan | undefined;
@@ -130,41 +151,66 @@ export class ChatsPanel {
     private lastData: UsageData | undefined;
     private lastTopFilePaths: string[] = [];
 
-    constructor(private readonly panel: vscodeTypes.WebviewPanel, private readonly deps: PanelDeps, private discovery: Discovery) {
-        panel.onDidDispose(() => {
+    constructor(private readonly host: ChatsHost, private readonly deps: PanelDeps, private discovery: Discovery) {
+        this.bootDiscovery = discovery;
+        host.onDidDispose(() => {
             this.disposed = true;
             this.deps.usage?.abort();
             if (ChatsPanel.current === this) { ChatsPanel.current = undefined; }
         });
     }
 
-    static async show(deps: PanelDeps, tab: Tab = 'home', openId?: string): Promise<ChatsPanel> {
+    /** Builds the page in a resolved view (DashboardViewProvider), on the show asked for before, else on Home. */
+    static attach(host: ChatsHost, deps: PanelDeps, d: Discovery): ChatsPanel {
+        const asked = ChatsPanel.pending;
+        ChatsPanel.pending = undefined;
+        const p = new ChatsPanel(host, deps, d);
+        ChatsPanel.current = p;
+        // A page reloaded by VS Code restores its own saved tab; an explicit ask for a tab wins over it on `ready`.
+        // (An asked chat is in the boot data, and the page opens it itself.)
+        if (asked && !asked.openId) { p.pendingShow = asked; }
+        const s = readSettings(deps.actions.api);
+        host.webview.onDidReceiveMessage((m: unknown) => { void p.handle(m); });
+        host.webview.html = renderChatsShell(
+            { tab: asked?.tab ?? 'home', sessions: sessionRows(d.sessions), days: s.days, redact: s.redact, openId: asked?.openId },
+            randomBytes(16).toString('base64'),
+        );
+        return p;
+    }
+
+    /**
+     * Shows the dashboard in the sidebar on `tab` (and the chat `openId`). A visible view gets `show` at once. A hidden
+     * one reloads its page when shown, so the show waits for that page's `ready`. A view never resolved is built on it.
+     */
+    static async show(deps: PanelDeps, tab: Tab = 'home', openId?: string): Promise<ChatsPanel | undefined> {
+        const { api } = deps.actions;
         const cur = ChatsPanel.current;
         if (cur && !cur.disposed) {
-            cur.panel.reveal();
-            cur.post({ type: 'show', tab, openId });
+            const visible = cur.host.visible;
+            if (!visible) { cur.pendingShow = { tab, openId }; }
+            await api.commands.executeCommand(`${DASHBOARD_VIEW}.focus`);
+            if (visible) { cur.post({ type: 'show', tab, openId }); }
             return cur;
         }
-        const { api } = deps.actions;
-        const d = await deps.actions.current();
-        const panel = api.window.createWebviewPanel('axyomeLite.chats', 'Axyome Lite', api.ViewColumn.Active, {
-            enableScripts: true,
-            enableFindWidget: true,
-            enableCommandUris: false,
-            localResourceRoots: [],
-        });
-        const p = new ChatsPanel(panel, deps, d);
-        ChatsPanel.current = p;
-        const s = readSettings(api);
-        panel.webview.onDidReceiveMessage((m: unknown) => { void p.handle(m); });
-        panel.webview.html = renderChatsShell({ tab, sessions: sessionRows(d.sessions), days: s.days, redact: s.redact, openId }, randomBytes(16).toString('base64'));
-        return p;
+        ChatsPanel.pending = { tab, openId };
+        await api.commands.executeCommand(`${DASHBOARD_VIEW}.focus`);
+        return ChatsPanel.current;
     }
 
     get isDisposed(): boolean { return this.disposed; }
 
     post(m: HostMessage): void {
-        if (!this.disposed) { void this.panel.webview.postMessage(m); }
+        if (!this.disposed) { void this.host.webview.postMessage(m); }
+    }
+
+    /** A new list of chats (the Refresh command or the page's ↻): the page gets it, and titles and figures restart. */
+    sessionsChanged(d: Discovery): void {
+        this.discovery = d;
+        this.cache = undefined;
+        this.usageScan = undefined;
+        this.generation++;
+        this.post({ type: 'sessions', sessions: sessionRows(d.sessions) });
+        void fillTitles(d.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r));
     }
 
     private signal(): { readonly aborted: boolean } {
@@ -303,8 +349,17 @@ export class ChatsPanel {
         const { api } = this.deps.actions;
         switch (m.command) {
             case 'ready': {
+                // Also sent again by a page VS Code reloaded after the view was hidden (SV-7): the figures come from
+                // the scan this side already holds, so no new scan starts.
                 this.generation++;
+                if (this.discovery !== this.bootDiscovery) { this.post({ type: 'sessions', sessions: sessionRows(this.discovery.sessions) }); }
                 void fillTitles(this.discovery.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r));
+                const asked = this.pendingShow;
+                this.pendingShow = undefined;
+                if (asked) {
+                    this.post({ type: 'show', tab: asked.tab, openId: asked.openId });
+                    if (asked.openId) { return 'done'; }
+                }
                 if (m.restoredId && this.find(m.restoredId)) { return this.handle({ command: 'open', id: m.restoredId, fromTurn: 0 }); }
                 return 'done';
             }
@@ -365,8 +420,11 @@ export class ChatsPanel {
                 const project = m.project;
                 if (!this.usageScan) {
                     let last = 0;
+                    const joined = Date.now();
                     const scan = await svc.summaries(usageRefs(this.discovery), (p, partial) => {
-                        this.post({ type: 'usageProgress', done: p.done, total: p.total, fromCache: p.fromCache });
+                        // A scan this panel joined (the status bar's) started before `joined`.
+                        const elapsedMs = Date.now() - (svc.startedAt ?? joined);
+                        this.post({ type: 'usageProgress', done: p.done, total: p.total, fromCache: p.fromCache, elapsedMs });
                         const t = Date.now();
                         if (t - last >= PARTIAL_EVERY_MS && p.done < p.total) {
                             last = t;
@@ -406,12 +464,14 @@ export class ChatsPanel {
                 this.post({ type: 'where', markdown: whereReportMarkdown(this.discovery) });
                 return 'done';
             case 'refresh': {
-                this.discovery = await this.deps.refresh();
-                this.cache = undefined;
-                this.usageScan = undefined;
-                this.generation++;
-                this.post({ type: 'sessions', sessions: sessionRows(this.discovery.sessions) });
-                void fillTitles(this.discovery.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r));
+                let d: Discovery;
+                this.post({ type: 'busy', what: 'listing', on: true });
+                try {
+                    d = await this.deps.refresh();
+                } finally {
+                    this.post({ type: 'busy', what: 'listing', on: false });
+                }
+                this.sessionsChanged(d);
                 return 'done';
             }
             case 'xm':

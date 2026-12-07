@@ -13,6 +13,8 @@ import { renderHome } from './home';
 import { renderLimits } from './limits';
 import { createList, NO_FILTER, type Filter } from './list';
 import { el, renderBlocks } from './md-dom';
+import { renderProgress, updateProgress } from './progress';
+import type { ProgressState } from '../render/progress-text';
 import { createReader } from './reader';
 import { ALL, AI_SUBS, migrateSavedTab, renderShell, type AiSub, type Filters } from './shell';
 import { renderActivity, renderModels, renderProjects, renderTiles, renderTokensByAssistant, renderTools, renderTopChats } from './usage';
@@ -34,6 +36,8 @@ export interface App {
 /** The tabs that show the usage figures: the first one shown asks for them. */
 const USAGE_TABS: readonly Tab[] = ['home', 'activity', 'ai', 'projects', 'limits'];
 const n = (x: number): string => Math.round(x).toLocaleString('en-US');
+/** The listing bar (PB-7) shows only when listing takes longer than this. */
+export const BUSY_DELAY_MS = 500;
 
 export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vscode: VsApi, boot: Boot, now: () => number = Date.now): App {
     const saved = (vscode.getState() ?? {}) as SavedState;
@@ -57,22 +61,30 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
     const pane = (t: Tab): HTMLElement => shell.panes.get(t) as HTMLElement;
     const sub = (s: AiSub): HTMLElement => shell.aiPanes.get(s) as HTMLElement;
 
-    // Status slot: scan progress, the "Updated … · cache …" line, Rebuild, and the last export or save.
-    const progressLine = el(doc, 'span', 'progress');
+    // Status slot: scan progress (PB-2), the listing (PB-7), the "Updated … · cache …" line, Rebuild, and the last
+    // export or save.
+    const progressLine = renderProgress(doc, undefined);
+    progressLine.classList.add('progress');
+    progressLine.hidden = true;
+    const busyLine = renderProgress(doc, undefined, { label: 'Looking for chats…' });
+    busyLine.classList.add('busy');
+    busyLine.hidden = true;
+    let busyTimer: ReturnType<typeof setTimeout> | undefined;
     const updated = el(doc, 'span', 'updated');
     const rebuild = el(doc, 'button', 'link-button', 'Rebuild');
     rebuild.type = 'button';
     rebuild.title = 'Delete the usage cache and read every chat again';
     rebuild.addEventListener('click', () => requestUsage(true));
     const notice = el(doc, 'span', 'notice');
-    for (const x of [progressLine, updated, rebuild, notice]) { shell.status.appendChild(x); }
+    for (const x of [progressLine, busyLine, updated, rebuild, notice]) { shell.status.appendChild(x); }
 
     // Chats: the list and the reader, as in 0.3.0.
     const chatsPane = pane('chats');
     const reader = createReader(doc, post, () => { chatsPane.classList.remove('reading'); state.openId = undefined; save(); });
+    const sizes = new Map(boot.sessions.map((r) => [r.id, r.size]));
     const open = (id: string): void => {
         list.select(id);
-        reader.loading(id);
+        reader.loading(id, sizes.get(id));
         chatsPane.classList.add('reading');
         state.openId = id;
         save();
@@ -85,9 +97,17 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
     const stats = createStats(doc, (id) => { show('chats'); open(id); });
     // The chats figures (storage, largest chats) arrive on their own: they are shown even before the usage figures.
     sub('overview').appendChild(stats.el);
-    for (const t of USAGE_TABS) { pane(t).appendChild(el(doc, 'p', 'note loading', 'Loading…')); }
+    // PB-2: until the first figures arrive, every usage tab shows the scan's bar; then a slim one above the partial
+    // figures; none once they are final. `scan` is the last progress, so a bar made later starts where the scan is.
+    let scan: ProgressState | undefined;
+    const paneBars = (): HTMLElement[] => USAGE_TABS.flatMap((t) => Array.from(pane(t).querySelectorAll(':scope > .lite-progress')) as HTMLElement[]);
+    for (const t of USAGE_TABS) {
+        const b = renderProgress(doc, undefined, { label: 'Loading your figures…' });
+        b.classList.add('loading');
+        pane(t).appendChild(b);
+    }
     const wherePane = pane('where');
-    wherePane.appendChild(el(doc, 'p', 'note', 'Loading…'));
+    wherePane.appendChild(renderProgress(doc, undefined, { label: 'Looking at your chat folders…' })); // PB-12
 
     /** Replaces a pane's figures (the AI pane keeps its sub-tab bar). */
     const fill = (target: HTMLElement, ...nodes: (HTMLElement | undefined)[]): void => {
@@ -98,7 +118,7 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
 
     function renderView(v: UsageView, partial: boolean): void {
         const t = now();
-        for (const x of USAGE_TABS) { pane(x).querySelector(':scope > .loading')?.remove(); }
+        for (const b of paneBars()) { b.remove(); }
         fill(pane('home'), renderHome(doc, v, post, t));
         const activityHead = el(doc, 'div', 'activity');
         activityHead.appendChild(renderActivity(doc, v.perDay));
@@ -115,7 +135,12 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
         fill(pane('projects'), renderProjects(doc, v.projects, post, v.projectSpark));
         fill(pane('limits'), renderLimits(doc, v, post, t));
         shell.setProjects(v.projectNames ?? []);
-        if (!partial) { progressLine.textContent = ''; progressLine.hidden = true; }
+        if (partial) {
+            for (const x of USAGE_TABS) { pane(x).insertBefore(renderProgress(doc, scan, { slim: true }), pane(x).firstChild); }
+        } else {
+            scan = undefined;
+            progressLine.hidden = true;
+        }
         const at = new Date(v.updatedAt);
         const notes = [`Updated ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`, `${n(v.chats)} ${v.chats === 1 ? 'chat' : 'chats'} with usage`];
         if (v.cacheBytes !== null) { notes.push(`cache ${formatBytes(v.cacheBytes)}`); }
@@ -162,12 +187,18 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
 
     const handle = (m: HostMessage): void => {
         switch (m.type) {
-            case 'titles': list.onTitles(m.titles, m.projects); break;
+            case 'titles': list.onTitles(m.titles, m.projects, m.done, m.total); break;
             case 'chat': if (m.id === state.openId) { reader.render(m); } break;
             case 'chatError': if (m.id === state.openId) { reader.error(m.id, m.message); } break;
             case 'stats': stats.render(m.stats); break;
             case 'where': wherePane.textContent = ''; wherePane.appendChild(renderBlocks(doc, parseMarkdown(m.markdown))); break;
-            case 'sessions': list.setSessions(m.sessions); break;
+            case 'sessions': for (const r of m.sessions) { sizes.set(r.id, r.size); } list.setSessions(m.sessions); break;
+            case 'busy':
+                // PB-7: listing usually takes under a second (measured 0.6 s on 1,231 chats), so the bar shows only
+                // when it takes longer than BUSY_DELAY_MS (slow or network disks).
+                if (busyTimer !== undefined) { clearTimeout(busyTimer); busyTimer = undefined; }
+                if (m.on) { busyTimer = setTimeout(() => { busyTimer = undefined; busyLine.hidden = false; }, BUSY_DELAY_MS); } else { busyLine.hidden = true; }
+                break;
             case 'show':
                 show(m.tab);
                 if (m.filter !== undefined) { list.setFilter({ ...list.getFilter(), text: m.filter, assistant: 'all' }); state.filter = list.getFilter(); save(); }
@@ -175,8 +206,10 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
                 break;
             case 'usage': renderView(m.usage, m.partial); break;
             case 'usageProgress':
+                scan = { done: m.done, total: m.total, fromCache: m.fromCache, elapsedMs: m.elapsedMs };
                 progressLine.hidden = m.done >= m.total;
-                progressLine.textContent = m.done >= m.total ? '' : `Reading ${n(m.done)} of ${n(m.total)} chats (${n(m.fromCache)} from cache)`;
+                updateProgress(progressLine, scan);
+                for (const b of paneBars()) { updateProgress(b, scan); }
                 break;
             case 'exported': notice.textContent = `Exported ${m.count} ${m.count === 1 ? 'chat' : 'chats'} to ${m.folder}.`; break;
             case 'saved': notice.textContent = m.what === 'card' ? 'Card saved.' : 'Report saved.'; break;
