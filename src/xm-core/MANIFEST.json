@@ -1,7 +1,7 @@
 {
   "generatedBy": "scripts/sync-xm-core.mjs",
   "sourceRoot": "Axyome XM src",
-  "sourceCommit": "2f8dafde8d8fe4b8ca1dc200c6507eb4dc27ff3c",
+  "sourceCommit": "e848265afb4393d36da24f5b8c58fdf48236fdcf",
   "files": [
     {
       "path": "capture/claude-code-parser.ts",
@@ -65,8 +65,8 @@
     },
     {
       "path": "utils/session-markdown-generator.ts",
-      "sourceSha256": "4b7737bb90c831aa96b56acdd34321415306741ba779bc853dc6eb3e3bbfe84d",
-      "outputSha256": "849db2b22dd6c7e7f663dbcac1b716bc483d9b52951399c28f84b2ad58b3e5a0"
+      "sourceSha256": "230399236e3bec07962e069a5019b4517c2bd2560bfd180c38f2c5e035e39f42",
+      "outputSha256": "141006b95191d3aa2a81e4b3f151d9c48f512a24f6b1cb6e30428d6d336c0e8b"
     }
   ]
 }

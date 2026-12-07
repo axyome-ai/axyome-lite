@@ -1,6 +1,6 @@
 # The first five minutes
 
-Five short steps, from installing Axyome Lite to your first export. Not installed yet? See [Install](install.md).
+Five short steps, from installing Axyome Lite to your first export and your dashboard. Not installed yet? See [Install](install.md).
 
 The screenshots use invented demo chats.
 
@@ -32,12 +32,13 @@ in the setting `axyomeLite.extraVsCodeUserDirs`. For Codex in a custom location,
 
 ## 3. Open a chat
 
-Click any chat. It opens as a read-only Markdown page: a short header (assistant, project, start time, turns), then
-every message in order. Code blocks stay code blocks.
+Click any chat. It opens in the dashboard's **Chats** tab, beside the list of every chat: a short header (assistant,
+project, start time, turns), then every message in order. Code blocks stay code blocks.
+
+To open chats as read-only Markdown pages in VS Code's preview instead, set `axyomeLite.openChatIn` to `preview`, or
+right-click a chat and choose **Open chat as Markdown source**.
 
 ![A Copilot chat opened in the Markdown preview](images/04-copilot-chat-preview.png)
-
-To see the formatted page, use **Open Preview** (`Ctrl+Shift+V` or `Cmd+Shift+V`).
 
 ## 4. Export or copy it
 
@@ -51,16 +52,20 @@ Right-click a chat:
 Secrets in the chat (API keys, tokens, passwords) are replaced with `[REDACTED]` in exports, copies and previews.
 See [Share a chat safely](tutorials/share-a-chat-safely.md).
 
-## 5. See your usage
+## 5. Open your dashboard
 
-Click the chart button (**My chats**). One page shows your chats per assistant, the chats changed per day, your
-largest chats, the disk space each assistant uses, and the tokens Claude Code and Codex used in the last 7 days.
+The Axyome Lite item at the bottom right of VS Code shows today's prompts and tokens. Click it (or the chart button
+of the Chats view) to open the dashboard on **Home**: today against yesterday, your Codex limit, your streak, and this
+week against last week. The other tabs show when you code with AI, your tokens per assistant and per model, Copilot
+credits, the files your AI edited, your projects and your limits, for today or the last 7, 30 or 90 days. See
+[Your AI coding dashboard](tutorials/your-ai-coding-dashboard.md).
 
-![The My chats page](images/05-dashboard.png)
+![The Home tab of the dashboard](images/09-dashboard-home.png)
 
 ## Next
 
-- [Tutorials](tutorials/README.md): find a lost chat, share a chat safely, back up every chat, see your AI usage.
+- [Tutorials](tutorials/README.md): your AI coding dashboard, find a lost chat, share a chat safely, back up every
+  chat, see your AI usage.
 - [FAQ](faq.md): where the files are, privacy, limits.
 
 — Axyome.ai Team

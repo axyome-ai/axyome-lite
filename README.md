@@ -1,25 +1,66 @@
 <div align="center">
   <h1>Axyome Lite</h1>
-  <p><strong>Find, open and export your Copilot, Claude Code and Codex chats. Free and open source.</strong></p>
+  <p><strong>Your AI coding dashboard for Copilot, Claude Code and Codex: usage, credits, limits and every chat. Local only: no account, no network.</strong></p>
   <p>
     <a href="https://marketplace.visualstudio.com/items?itemName=axyome-ai.axyome-lite"><img src="https://img.shields.io/badge/Install-VS%20Code%20Marketplace-007ACC?style=for-the-badge" alt="Install from the VS Code Marketplace" height="36" /></a>
     <a href="https://open-vsx.org/extension/axyome-ai/axyome-lite"><img src="https://img.shields.io/badge/Install-Open%20VSX-A60EE5?style=for-the-badge" alt="Install from Open VSX (Cursor, Windsurf, VSCodium)" height="36" /></a>
   </p>
-  <p>Local only · no account · nothing sent anywhere · MIT licence</p>
+  <p>Free and open source · MIT licence · nothing sent anywhere</p>
 </div>
 
-![The Chats view in the Explorer: Copilot, Claude Code and Codex chats grouped by project, newest first](docs/images/01-chats-view.png)
+![The Home tab of the dashboard: prompts, tokens and Copilot credits today, the Codex limit, a 9-day streak and this week against last week](docs/images/09-dashboard-home.png)
 
 ## Get started
 
 | | |
 |---|---|
 | [Install](docs/install.md) | VS Code, Cursor, Windsurf, VSCodium, or the command line |
-| [First five minutes](docs/onboarding.md) | find your chats, open one, export it, see your usage |
-| [Tutorials](docs/tutorials/README.md) | find a lost chat, share a chat safely, back up every chat, see your AI usage |
+| [First five minutes](docs/onboarding.md) | open the dashboard, find your chats, open one, export it |
+| [Tutorials](docs/tutorials/README.md) | your AI coding dashboard, find a lost chat, share a chat safely, back up every chat, see your AI usage |
 | [FAQ](docs/faq.md) | where the files are, privacy, limits |
 
 ---
+
+## Your AI coding dashboard
+
+Click the Axyome Lite item in the status bar, or run **Axyome Lite: Open dashboard**. One page, seven tabs, for today or
+the last 7, 30 or 90 days or all time, for one assistant or all three, for one project or all:
+
+| Tab | What you see |
+|---|---|
+| **Home** | prompts and tokens today against yesterday, Copilot credits today, your Codex limit, your streak, this week against last week |
+| **Chats** | every chat beside a reader, filtered by title or project, assistant and date |
+| **Activity** | prompts per day per assistant, when you prompt (weekday by hour), and your year of active days |
+| **AI** | prompts, requests, tool calls and tokens per assistant and per model, with the cache split where the assistant records it; Copilot credits; the tools each assistant called; the chats that used the most; the files your AI edited most |
+| **Projects** | each project's chats, prompts, tokens and Copilot credits, with its prompts per day over the last 30 days; a click shows its chats |
+| **Limits** | Copilot credits this month; how much of your Codex limit windows was used at the last Codex turn, and when they reset; which Claude Code chats are due to be deleted, with a one-click export first |
+| **Where** | the folders where each assistant keeps its chats on this computer |
+
+Every chart can be shown as a table.
+
+**Activity: when you code with AI**
+
+![The Activity tab: prompts per day per assistant, a weekday-by-hour heatmap and the year's active days](docs/images/10-dashboard-activity.png)
+
+**AI: tokens per assistant and per model, Copilot credits**
+
+![The AI tab: prompts, requests, tool calls, active days, tokens and Copilot credits for the period, tokens per assistant with the cache split](docs/images/05-dashboard.png)
+
+**Today in the status bar**
+
+![The status bar item and its tooltip: today's prompts and tokens per assistant, Copilot credits and the Codex limit](docs/images/11-status-bar.png)
+
+The status bar shows today's prompts and tokens; hover for each assistant. Set `axyomeLite.statusBar` to `codex` to show
+your Codex limit there instead, or to `off`.
+
+**Share your month, with counts only**
+
+![The share card: My AI coding month, with prompts, active days, streak and tokens per assistant](docs/images/12-share-card.png)
+
+**Share my month** makes a picture of the period: prompts, active days, streak and tokens per assistant. It never shows
+a file path, a chat title, a project, a model or a name. Save it as a PNG or an SVG, or copy three lines of text.
+**Export report** saves the period's tables as a Markdown file, with no chat text and no file path; project names only
+if you tick **Include project names**.
 
 ## Where is my Copilot chat history?
 
@@ -34,18 +75,16 @@ Your AI assistants already keep every chat on your computer. They are just hard 
 
 Axyome Lite finds them for you, on Windows, macOS and Linux.
 
-## What it does
+## Find, read and export every chat
 
-- **Where are my chats?** One command lists every folder above that exists on your computer, with the number of chats and their size.
 - **Browse.** A **Chats** view in the Explorer: assistant → project → conversation, newest first.
-- **Read.** The **Chats panel** lists every chat beside a reader. Filter by title or project, assistant and date. Each message shows formatted: lists, tables, quotes and code blocks with a Copy button. Images in chats are never loaded.
+- **Read.** The **Chats** tab lists every chat beside a reader. Each message shows formatted: lists, tables, quotes and code blocks with a Copy button. Images in chats are never loaded.
 - **Open as Markdown.** Any conversation also opens as a read-only Markdown page, in VS Code's preview or as source.
 - **Export.** Save a conversation as a `.md` file, or copy it as Markdown. Secrets (API keys, tokens, JWTs, IDs, `password=` values) are replaced with `[REDACTED]` by default.
-- **My chats.** The Stats tab of the Chats panel charts your chats per day and per assistant, your largest chats, the disk space each assistant uses, and the tokens Claude Code and Codex used in the last 7 days. Every chart can be shown as a table. Copilot does not record tokens, so none are shown for it.
 
 Exports are complete: long replies are never cut.
 
-## Screenshots
+![The Chats view in the Explorer: Copilot, Claude Code and Codex chats grouped by project, newest first](docs/images/01-chats-view.png)
 
 **Open any chat as Markdown**
 
@@ -55,10 +94,6 @@ Exports are complete: long replies are never cut.
 
 ![An exported chat: the API key and the password in the chat are replaced with REDACTED](docs/images/08-export-redacted.png)
 
-**My chats: your chats, storage and tokens on one page**
-
-![The My chats page: chats per assistant, chats per day, the largest chats, storage and tokens of the last 7 days](docs/images/05-dashboard.png)
-
 ## Command line
 
 The same features, in a terminal:
@@ -67,7 +102,11 @@ The same features, in a terminal:
 npx axyome-lite where                       where each assistant keeps its chats
 npx axyome-lite list --assistant claude     your Claude Code sessions, newest first
 npx axyome-lite export claude:<id> -o chat.md
-npx axyome-lite stats                       chats, storage, tokens of the last 7 days
+npx axyome-lite usage --days 7              prompts, tokens per model, Copilot credits, Codex limits
+npx axyome-lite usage --days 30 --heatmap   the same, with prompts by weekday and hour
+npx axyome-lite report --days 30 -o ai.md   the period's tables as Markdown
+npx axyome-lite card --days 30              a picture of the period, counts only
+npx axyome-lite stats                       chats per day, largest chats, storage
 npx axyome-lite wrapped                     your AI coding year as a picture
 ```
 
@@ -82,27 +121,33 @@ Save it as a PNG or an SVG. How: [Make your AI coding year card](docs/tutorials/
 
 ## Want more? Axyome XM
 
-Axyome Lite finds and exports chats. **[Axyome XM](https://marketplace.visualstudio.com/items?itemName=axyome-ai.axyome-ai-xm)** remembers your whole coding history: it records your Copilot, Claude Code and Codex sessions, searches every chat, replays any coding day, shows your AI usage per model and per hour, and gives Copilot and Claude Code a memory of what you actually did. When Axyome XM is installed, **Search all chats** in Axyome Lite opens it.
+Axyome Lite shows your usage and finds and exports chats. **[Axyome XM](https://marketplace.visualstudio.com/items?itemName=axyome-ai.axyome-ai-xm)** remembers your whole coding history: it records your Copilot, Claude Code and Codex sessions, searches every chat, replays any coding day, shows your AI usage per model and per hour, and gives Copilot and Claude Code a memory of what you actually did. When Axyome XM is installed, **Search all chats** in Axyome Lite opens it.
 
 ## Privacy
 
 - Axyome Lite only **reads** the chat files listed above. It never changes or deletes them.
 - It makes **no network calls**, has **no telemetry** and needs **no account**.
-- It keeps no database, cache or log. The only file it writes is the export you choose. VS Code remembers one setting for it: whether the one-time Axyome XM tip was already shown.
+- It keeps no database and no log. The files it writes are the exports, pictures and reports you choose and, in the extension's own storage, one usage cache: counts per hour, model and tool for each chat file, and the paths of the files your assistants edited (for **AI › Files**), never chat text. Turn it off with `axyomeLite.usage.cache`; **Rebuild** on the dashboard deletes it and reads every chat again. VS Code also remembers whether the one-time Axyome XM tip was already shown.
+- The status bar item reads the chat files on your computer every 5 minutes (every 15 with the cache off). Set `axyomeLite.statusBar` to `off` to stop it.
 
 ## Settings
 
 | Setting | Default | What it does |
 |---|---|---|
+| `axyomeLite.statusBar` | `today` | What the status bar item shows: `today` (prompts and tokens), `codex` (your Codex limit), or `off` |
+| `axyomeLite.dashboard.days` | `30` | Period the dashboard opens on: `0` today, `7`, `30` or `90` days, `-1` all time |
+| `axyomeLite.usage.cache` | `true` | Keep the usage cache (counts and edited-file paths, no chat text) so the dashboard opens without reading every chat again |
 | `axyomeLite.export.redactSecrets` | `true` | Replace secrets with `[REDACTED]` in previews, exports and copies |
 | `axyomeLite.export.footer` | `true` | Add one line, "Exported with Axyome Lite", at the end of an export |
+| `axyomeLite.openChatIn` | `panel` | What a click on a chat in the Chats view opens: the dashboard's Chats tab or a Markdown preview |
 | `axyomeLite.extraVsCodeUserDirs` | `[]` | More VS Code user folders to search (portable installs) |
 | `axyomeLite.codexHome` | `""` | Codex home folder; empty means `$CODEX_HOME`, else `~/.codex` |
-| `axyomeLite.dashboard.days` | `30` | Days in the chats-per-day chart |
 
 ## Limits
 
-- Copilot chats above 64 MB are listed but not opened. Axyome XM opens chats of any size.
+- Copilot chats above 64 MB are listed but not opened, and the dashboard does not count them (it says how many). Axyome XM opens chats of any size.
+- Copilot credits appear only for chats where Copilot recorded them; older Copilot chats did not. Codex does not record whether a tool call failed.
+- **AI › Files** counts the file edits each assistant recorded in its chats (Claude Code's edit tools, Codex patches, Copilot's edits). A file changed by a terminal command is not counted.
 - Cursor's own chat panel keeps its chats in a different format and is not read.
 - Claude Code subagent transcripts are not listed separately.
 

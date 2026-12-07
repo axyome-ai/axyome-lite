@@ -1,13 +1,21 @@
 /**
- * The Chats panel page: three tabs (Chats, Stats, Where), routing of the extension's messages, and the saved view
- * state (tab, filter, open chat). Bundled by scripts/build.mjs and inlined with a nonce.
+ * The dashboard page (LD-1): the shell (header, status, tab bar), the seven tabs and their figures, routing of the
+ * extension's messages, and the saved view state (tab, AI sub-tab, filters, list filter, open chat). Bundled by
+ * scripts/build.mjs and inlined with a nonce.
  */
 import { parseMarkdown } from '../render/md-blocks';
-import { TABS, type Boot, type HostMessage, type Tab, type WebviewMessage } from '../vscode/chats-protocol';
+import { periodOfSetting, TABS, type Boot, type HostMessage, type Tab, type UsageView, type WebviewMessage } from '../vscode/chats-protocol';
+import { formatBytes } from '../vscode/dashboard';
+import { renderCalendar, renderHeatmap } from './activity';
 import { createStats } from './charts';
+import { renderFilesTouched } from './files';
+import { renderHome } from './home';
+import { renderLimits } from './limits';
 import { createList, NO_FILTER, type Filter } from './list';
 import { el, renderBlocks } from './md-dom';
 import { createReader } from './reader';
+import { ALL, AI_SUBS, migrateSavedTab, renderShell, type AiSub, type Filters } from './shell';
+import { renderActivity, renderModels, renderProjects, renderTiles, renderTokensByAssistant, renderTools, renderTopChats } from './usage';
 
 export interface VsApi {
     postMessage(m: WebviewMessage): void;
@@ -15,9 +23,7 @@ export interface VsApi {
     setState(s: unknown): void;
 }
 
-export interface SavedState { tab?: Tab; filter?: Filter; openId?: string }
-
-const TAB_LABEL: Record<Tab, string> = { chats: 'Chats', stats: 'Stats', where: 'Where are my chats?' };
+export interface SavedState { tab?: string; sub?: AiSub; filter?: Filter; openId?: string; filters?: Filters }
 
 export interface App {
     handle(m: HostMessage): void;
@@ -25,31 +31,44 @@ export interface App {
     readonly tab: Tab;
 }
 
+/** The tabs that show the usage figures: the first one shown asks for them. */
+const USAGE_TABS: readonly Tab[] = ['home', 'activity', 'ai', 'projects', 'limits'];
+const n = (x: number): string => Math.round(x).toLocaleString('en-US');
+
 export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vscode: VsApi, boot: Boot, now: () => number = Date.now): App {
     const saved = (vscode.getState() ?? {}) as SavedState;
-    const state: SavedState = { tab: saved.tab, filter: saved.filter ?? NO_FILTER, openId: saved.openId };
+    const state: SavedState = {
+        tab: saved.tab, sub: AI_SUBS.includes(saved.sub as AiSub) ? saved.sub : 'overview', filter: saved.filter ?? NO_FILTER, openId: saved.openId,
+        filters: saved.filters ?? { period: periodOfSetting(boot.days), assistant: 'all', project: ALL },
+    };
     const save = (): void => vscode.setState(state);
     const post = (m: WebviewMessage): void => vscode.postMessage(m);
 
     const app = doc.getElementById('app') ?? doc.body;
     app.textContent = '';
-    const tabsBar = el(doc, 'div', 'tabs');
-    tabsBar.setAttribute('role', 'tablist');
-    const panes = new Map<Tab, HTMLElement>();
-    const tabButtons = new Map<Tab, HTMLButtonElement>();
-    for (const t of TABS) {
-        const b = el(doc, 'button', 'tab', TAB_LABEL[t]);
-        b.type = 'button';
-        b.dataset.tab = t;
-        b.setAttribute('role', 'tab');
-        tabButtons.set(t, b);
-        tabsBar.appendChild(b);
-        const refresh = t === 'chats' ? (() => { const r = el(doc, 'button', 'refresh', '↻'); r.type = 'button'; r.title = 'Refresh the list'; r.addEventListener('click', () => post({ command: 'refresh' })); return r; })() : undefined;
-        if (refresh) { tabsBar.appendChild(refresh); }
-    }
-    app.appendChild(tabsBar);
+    const shell = renderShell(doc, {
+        filters: state.filters as Filters,
+        onTab: (t) => show(t),
+        onSub: (s) => { state.sub = s; save(); },
+        onFilters: (f) => { state.filters = f; save(); requestUsage(); },
+        onRefresh: () => post({ command: 'refresh' }),
+    });
+    app.appendChild(shell.el);
+    const pane = (t: Tab): HTMLElement => shell.panes.get(t) as HTMLElement;
+    const sub = (s: AiSub): HTMLElement => shell.aiPanes.get(s) as HTMLElement;
 
-    const chatsPane = el(doc, 'div', 'pane pane-chats');
+    // Status slot: scan progress, the "Updated … · cache …" line, Rebuild, and the last export or save.
+    const progressLine = el(doc, 'span', 'progress');
+    const updated = el(doc, 'span', 'updated');
+    const rebuild = el(doc, 'button', 'link-button', 'Rebuild');
+    rebuild.type = 'button';
+    rebuild.title = 'Delete the usage cache and read every chat again';
+    rebuild.addEventListener('click', () => requestUsage(true));
+    const notice = el(doc, 'span', 'notice');
+    for (const x of [progressLine, updated, rebuild, notice]) { shell.status.appendChild(x); }
+
+    // Chats: the list and the reader, as in 0.3.0.
+    const chatsPane = pane('chats');
     const reader = createReader(doc, post, () => { chatsPane.classList.remove('reading'); state.openId = undefined; save(); });
     const open = (id: string): void => {
         list.select(id);
@@ -62,37 +81,79 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
     const list = createList(doc, boot.sessions, state.filter ?? NO_FILTER, { now, onOpen: open, onFilter: (f) => { state.filter = f; save(); } });
     chatsPane.appendChild(list.el);
     chatsPane.appendChild(reader.el);
-    panes.set('chats', chatsPane);
 
-    const statsPane = el(doc, 'div', 'pane pane-stats');
-    const stats = createStats(doc, post, (id) => { show('chats'); open(id); }, boot.days);
-    statsPane.appendChild(stats.el);
-    panes.set('stats', statsPane);
-
-    const wherePane = el(doc, 'div', 'pane pane-where');
+    const stats = createStats(doc, (id) => { show('chats'); open(id); });
+    // The chats figures (storage, largest chats) arrive on their own: they are shown even before the usage figures.
+    sub('overview').appendChild(stats.el);
+    for (const t of USAGE_TABS) { pane(t).appendChild(el(doc, 'p', 'note loading', 'Loading…')); }
+    const wherePane = pane('where');
     wherePane.appendChild(el(doc, 'p', 'note', 'Loading…'));
-    panes.set('where', wherePane);
-    for (const p of panes.values()) { app.appendChild(p); }
 
-    const asked = new Set<Tab>();
-    let current: Tab = 'chats';
-    function show(tab: Tab): void {
-        current = tab;
-        for (const [t, p] of panes) { p.hidden = t !== tab; }
-        for (const [t, b] of tabButtons) { b.classList.toggle('on', t === tab); b.setAttribute('aria-selected', String(t === tab)); }
-        state.tab = tab;
-        save();
-        if (!asked.has(tab)) {
-            asked.add(tab);
-            if (tab === 'stats') { post({ command: 'stats', days: stats.days }); }
-            if (tab === 'where') { post({ command: 'where' }); }
-        }
+    /** Replaces a pane's figures (the AI pane keeps its sub-tab bar). */
+    const fill = (target: HTMLElement, ...nodes: (HTMLElement | undefined)[]): void => {
+        target.textContent = '';
+        for (const x of nodes) { if (x) { target.appendChild(x); } }
+    };
+    const grid = (a: HTMLElement, b?: HTMLElement): HTMLElement => { const g = el(doc, 'div', 'grid2'); g.appendChild(a); if (b) { g.appendChild(b); } return g; };
+
+    function renderView(v: UsageView, partial: boolean): void {
+        const t = now();
+        for (const x of USAGE_TABS) { pane(x).querySelector(':scope > .loading')?.remove(); }
+        fill(pane('home'), renderHome(doc, v, post, t));
+        const activityHead = el(doc, 'div', 'activity');
+        activityHead.appendChild(renderActivity(doc, v.perDay));
+        activityHead.appendChild(renderHeatmap(doc, v.heatmap));
+        activityHead.appendChild(renderCalendar(doc, v.calendar, v.streak));
+        fill(pane('activity'), activityHead);
+        const cov = v.coverage.length ? el(doc, 'ul', 'coverage') : undefined;
+        for (const line of v.coverage) { cov?.appendChild(el(doc, 'li', undefined, line)); }
+        fill(sub('overview'), renderTiles(doc, v), cov, renderTokensByAssistant(doc, v.byAssistant), stats.el);
+        fill(sub('models'), renderModels(doc, v.models));
+        fill(sub('tools'), renderTools(doc, v.tools));
+        fill(sub('top'), renderTopChats(doc, v, post));
+        fill(sub('files'), renderFilesTouched(doc, v.topFiles, post));
+        fill(pane('projects'), renderProjects(doc, v.projects, post, v.projectSpark));
+        fill(pane('limits'), renderLimits(doc, v, post, t));
+        shell.setProjects(v.projectNames ?? []);
+        if (!partial) { progressLine.textContent = ''; progressLine.hidden = true; }
+        const at = new Date(v.updatedAt);
+        const notes = [`Updated ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`, `${n(v.chats)} ${v.chats === 1 ? 'chat' : 'chats'} with usage`];
+        if (v.cacheBytes !== null) { notes.push(`cache ${formatBytes(v.cacheBytes)}`); }
+        if (v.cacheNote === 'rebuilt') { notes.push('Rebuilt the usage cache'); }
+        if (v.cacheNote === 'upgraded') { notes.push('Usage cache upgraded'); }
+        if (v.cacheNote === 'not-cached') { notes.push('Not cached: the next open reads every chat again'); }
+        if (v.cacheNote === 'off') { notes.push('Cache off (setting axyomeLite.usage.cache)'); }
+        updated.textContent = partial ? '' : notes.join(' · ');
     }
 
-    // One delegated listener for every element that switches tab (the tab bar and "Where did Axyome Lite look?").
+    function requestUsage(rb?: boolean): void {
+        const f = shell.filters;
+        post({
+            command: 'usage', period: f.period,
+            ...(f.assistant === 'all' ? {} : { assistants: [f.assistant] }),
+            ...(f.project !== ALL ? { project: f.project } : {}),
+            ...(rb ? { rebuild: true } : {}),
+        });
+    }
+
+    const asked = new Set<string>();
+    let current: Tab = 'home';
+    function show(tab: Tab): void {
+        current = tab;
+        shell.show(tab);
+        state.tab = tab;
+        save();
+        if (USAGE_TABS.includes(tab) && !asked.has('usage')) { asked.add('usage'); requestUsage(); }
+        if (tab === 'ai' && !asked.has('stats')) { asked.add('stats'); post({ command: 'stats', days: 30 }); }
+        if (tab === 'where' && !asked.has('where')) { asked.add('where'); post({ command: 'where' }); }
+    }
+    shell.showSub(state.sub ?? 'overview');
+
+    // Elements outside the tab bar that switch tab ("Where did Axyome Lite look?").
     app.addEventListener('click', (ev) => {
-        const t = (ev.target as Element | null)?.closest?.('[data-tab]') as HTMLElement | null;
-        const tab = t?.dataset.tab as Tab | undefined;
+        const target = (ev.target as Element | null)?.closest?.('[data-tab]') as HTMLElement | null;
+        if (!target || target.closest('.tabs')) { return; }
+        const tab = target.dataset.tab as Tab | undefined;
         if (tab && TABS.includes(tab)) { show(tab); }
     });
     doc.addEventListener('keydown', (ev) => {
@@ -107,13 +168,24 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
             case 'stats': stats.render(m.stats); break;
             case 'where': wherePane.textContent = ''; wherePane.appendChild(renderBlocks(doc, parseMarkdown(m.markdown))); break;
             case 'sessions': list.setSessions(m.sessions); break;
-            case 'show': show(m.tab); if (m.openId) { open(m.openId); } break;
+            case 'show':
+                show(m.tab);
+                if (m.filter !== undefined) { list.setFilter({ ...list.getFilter(), text: m.filter, assistant: 'all' }); state.filter = list.getFilter(); save(); }
+                if (m.openId) { open(m.openId); }
+                break;
+            case 'usage': renderView(m.usage, m.partial); break;
+            case 'usageProgress':
+                progressLine.hidden = m.done >= m.total;
+                progressLine.textContent = m.done >= m.total ? '' : `Reading ${n(m.done)} of ${n(m.total)} chats (${n(m.fromCache)} from cache)`;
+                break;
+            case 'exported': notice.textContent = `Exported ${m.count} ${m.count === 1 ? 'chat' : 'chats'} to ${m.folder}.`; break;
+            case 'saved': notice.textContent = m.what === 'card' ? 'Card saved.' : 'Report saved.'; break;
         }
     };
     win.addEventListener('message', (ev) => handle((ev as MessageEvent).data as HostMessage));
 
-    // A panel opened by a command names its tab; a panel VS Code reloads keeps the tab the user left it on.
-    show(saved.tab && !boot.openId && boot.tab === 'chats' ? saved.tab : boot.tab);
+    // A panel opened to a chat shows Chats; otherwise a page reloaded by VS Code keeps the tab it was left on.
+    show(saved.tab !== undefined && !boot.openId ? migrateSavedTab(saved.tab) : boot.tab);
     const restore = boot.openId ?? state.openId;
     if (restore) { list.select(restore); reader.loading(restore); chatsPane.classList.add('reading'); state.openId = restore; save(); }
     post({ command: 'ready', restoredId: restore });

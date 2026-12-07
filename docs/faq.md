@@ -15,12 +15,36 @@ own computer.
 ## Does Axyome Lite send anything anywhere?
 
 No. It makes no network calls, has no telemetry and needs no account. It only reads the chat files above and never
-changes or deletes them. The only file it writes is the export you choose.
+changes or deletes them. It writes the exports, pictures and reports you choose and, in the extension's own storage,
+a usage cache: counts, and the paths of the files your assistants edited (for **AI › Files**), never chat text. Turn
+the cache off with `axyomeLite.usage.cache`.
 
-## Why are there no tokens for Copilot?
+## What does the status bar item do?
 
-Copilot does not record tokens in its chat files. Claude Code and Codex do, so the token figures are the ones they
-report in their own files.
+It shows today's prompts and tokens across Copilot, Claude Code and Codex; hover it for each assistant, click it to
+open the dashboard. It reads the chat files on your computer every 5 minutes (every 15 with the cache off) and when
+you come back to the window. Set `axyomeLite.statusBar` to `codex` to show your Codex limit instead, or to `off` to
+remove it.
+
+## What is in the share card and the report?
+
+The **Share my month** card holds counts only: your prompts, active days, streak and tokens per assistant, with
+Copilot credits. It never holds a file path, a chat title, a project, a model or a name. Before it is saved, Axyome Lite
+checks the picture for your user name, your projects, your chat titles and your models, and refuses to save it if one
+appears.
+
+**Export report** writes the period's tables to a Markdown file: summary, tokens per assistant and per model,
+Copilot credits, tools and Codex limits. It holds no chat text, no chat title and no file path. The models table names
+your models; project names are added only if you tick **Include project names**.
+
+Both are made on your computer and saved only where you choose. Nothing is uploaded.
+
+## Where do the Copilot figures come from?
+
+From Copilot's own chat files. Recent Copilot chats record the tokens, the model and the credits of each request;
+older ones did not, and the Usage tab says how many chats in the period had credits. Copilot records no cache split,
+so its tokens show as input and output only. Claude Code and Codex figures are the ones they report in their own
+files.
 
 ## What does `[REDACTED]` replace?
 
@@ -60,7 +84,7 @@ Marketplace page when it is not.
 
 ## What is the difference with Axyome XM?
 
-Axyome Lite finds, opens and exports chats, and it is open source (MIT).
+Axyome Lite shows your AI usage from your chat files and finds, opens and exports chats, and it is open source (MIT).
 [Axyome XM](https://marketplace.visualstudio.com/items?itemName=axyome-ai.axyome-ai-xm) remembers your whole coding
 history: it searches every chat, replays any coding day, shows your AI usage per model and per hour, and gives Copilot
 and Claude Code a memory of what you actually did.

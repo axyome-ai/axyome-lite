@@ -183,13 +183,13 @@ describe('open a chat', () => {
         ChatsPanel.current = undefined;
     });
 
-    it('X-9 "My chats" opens the Chats panel on the Stats tab (no static page)', async () => {
+    it('X-9 "My chats" opens the dashboard on the Home tab (no static page)', async () => {
         ChatsPanel.current = undefined;
         const m = createVscodeMock();
         activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
         await m.commands.executeCommand('axyomeLite.showDashboard');
         expect(m.panels).toHaveLength(1);
-        expect(bootOf(m.panels[0].html).tab).toBe('stats');
+        expect(bootOf(m.panels[0].html).tab).toBe('home');
         expect(m.panels[0].html).toContain("script-src 'nonce-");
         expect(m.calls.find((x) => x.name === 'window.createWebviewPanel')?.args[0]).toBe('axyomeLite.chats');
         ChatsPanel.current = undefined;

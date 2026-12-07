@@ -18,13 +18,17 @@ beforeAll(async () => {
 }, 120_000);
 
 describe('privacy', () => {
-    it('P-1 the two bundles contain no network module and no fetch', () => {
-        for (const f of ['extension.js', 'cli.js']) {
+    it('P-1 the three bundles contain no network module and no fetch', () => {
+        for (const f of ['extension.js', 'cli.js', 'usage-worker.js']) {
             const text = fs.readFileSync(path.join(ROOT, 'dist', f), 'utf8');
             expect(text.length).toBeGreaterThan(1000);
             expect(text).not.toMatch(/require\("(?:node:)?(?:http|https|http2|net|tls|dns|dgram|undici)"\)/);
             expect(text).not.toMatch(/\bfetch\(/);
         }
+        // The usage worker needs only these Node modules.
+        const worker = fs.readFileSync(path.join(ROOT, 'dist', 'usage-worker.js'), 'utf8');
+        const mods = [...new Set([...worker.matchAll(/require\("(?:node:)?([a-z_]+)"\)/g)].map((m) => m[1]))].sort();
+        expect(mods).toEqual(['crypto', 'fs', 'path', 'worker_threads']);
         // The Chats panel page is inlined into extension.js, so the scan above covers it too.
         const ext = fs.readFileSync(path.join(ROOT, 'dist', 'extension.js'), 'utf8');
         expect(ext).toContain('acquireVsCodeApi');

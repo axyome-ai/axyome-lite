@@ -7,7 +7,8 @@ import type * as vscodeTypes from 'vscode';
 import type { Discovery } from '../src/locate';
 import { LiteError, type Conversation, type SessionRef } from '../src/model';
 import { collectChatStats } from '../src/stats/collect';
-import type { RecentTokens } from '../src/stats/tokens';
+import { CACHE_FILE, type CacheFs } from '../src/usage/cache';
+import { UsageService } from '../src/usage/worker';
 import { ChatsPanel, fillTitles, handleChatsMessage, renderChatsShell, sessionRows, TITLE_BATCH, type PanelDeps } from '../src/vscode/chats-panel';
 import { ChatsTreeProvider } from '../src/vscode/chats-tree';
 import { discoverAll } from '../src/locate';
@@ -20,11 +21,6 @@ const ROOT = path.join(__dirname, '..');
 const FIXTURE = path.join(__dirname, 'fixtures', 'claude-session.jsonl');
 const TOKEN = `ghp_${'A1b2'.repeat(9)}`;
 
-const TOKENS: RecentTokens = {
-    hours: 168, filesRead: 2, copilot: null,
-    claude: { input: 10, output: 20, cacheRead: 30, cacheWrite: 40, total: 100, records: 2 },
-    codex: null,
-};
 
 function conv(ref: SessionRef, turns?: Conversation['turns']): Conversation {
     return {
@@ -36,8 +32,8 @@ function conv(ref: SessionRef, turns?: Conversation['turns']): Conversation {
     };
 }
 
-async function setup(opts: { config?: Record<string, unknown>; saveTarget?: string; read?: PanelDeps['read']; sessions?: SessionRef[]; store?: string } = {}) {
-    const m = createVscodeMock({ config: opts.config, saveTarget: opts.saveTarget });
+async function setup(opts: { config?: Record<string, unknown>; saveTarget?: string; openFolder?: string; read?: PanelDeps['read']; sessions?: SessionRef[]; store?: string; usage?: PanelDeps['usage']; cleanupDays?: number } = {}) {
+    const m = createVscodeMock({ config: opts.config, saveTarget: opts.saveTarget, openFolder: opts.openFolder });
     const store = opts.store ?? tmpDir('lite-store-');
     const sessions: SessionRef[] = opts.sessions ?? [
         { assistant: 'claude', id: 'claude:one', file: FIXTURE, project: 'demo', size: 2000, mtimeMs: 3000 },
@@ -52,7 +48,9 @@ async function setup(opts: { config?: Record<string, unknown>; saveTarget?: stri
         titleOf: (r) => `T ${r.id}`,
         labelOf: (r) => ({ title: `T ${r.id}` }),
         read: opts.read ?? (async (r) => { reads.push(r.id); return conv(r); }),
-        tokens: async () => TOKENS,
+        usage: opts.usage,
+        cleanup: () => ({ days: opts.cleanupDays ?? 30, fromSetting: opts.cleanupDays !== undefined }),
+        cacheBytes: () => 1234,
         now: () => Date.parse('2026-11-28T12:00:00Z'),
     };
     ChatsPanel.current = undefined;
@@ -82,10 +80,10 @@ describe('chats panel shell', () => {
         const { m, deps } = await setup();
         const opts = m.calls.find((c) => c.name === 'window.createWebviewPanel')?.args[3];
         expect(opts).toEqual({ enableScripts: true, enableFindWidget: true, enableCommandUris: false, localResourceRoots: [] });
-        await ChatsPanel.show(deps, 'stats', 'claude:one');
+        await ChatsPanel.show(deps, 'ai', 'claude:one');
         expect(m.calls.filter((c) => c.name === 'window.createWebviewPanel')).toHaveLength(1);
         expect(m.panels[0].revealed).toBe(1);
-        expect(posted(m.panels[0]).at(-1)).toEqual({ type: 'show', tab: 'stats', openId: 'claude:one' });
+        expect(posted(m.panels[0]).at(-1)).toEqual({ type: 'show', tab: 'ai', openId: 'claude:one' });
     });
 });
 
@@ -143,15 +141,91 @@ describe('chats panel messages', () => {
         expect(posted(panel).find((x) => x.type === 'chatError')).toEqual({ type: 'chatError', id: 'copilot:three', message: 'three.json is 70.0 MB; files over 64 MB are not opened' });
     });
 
-    it('PN-M7 stats: figures at once with tokens "counting", then the token totals', async () => {
+    it('PN-M7 stats: the chats figures in one message (tokens moved to the usage message)', async () => {
         const { p, panel } = await setup();
         expect(await handleChatsMessage(p, { command: 'stats', days: 7 })).toBe('done');
         const stats = posted(panel).filter((x) => x.type === 'stats') as Extract<HostMessage, { type: 'stats' }>[];
-        expect(stats).toHaveLength(2);
-        expect(stats[0].stats.tokens).toBe('counting');
-        expect(stats[1].stats.tokens).toEqual({ claude: TOKENS.claude, codex: null });
+        expect(stats).toHaveLength(1);
+        expect('tokens' in stats[0].stats).toBe(false);
         expect(stats[0].stats.perDayByAssistant).toHaveLength(7);
         expect(stats[0].stats.largest.map((l) => l.title)).toEqual(['T claude:one', 'T copilot:three', 'Indexed']);
+    });
+});
+
+/** A fs for the usage cache that records unlink and open calls, in order. */
+function recordingCacheFs(log: string[]): CacheFs {
+    return {
+        readFileSync: fs.readFileSync, existsSync: fs.existsSync, closeSync: fs.closeSync, fsyncSync: fs.fsyncSync, writeFileSync: fs.writeFileSync,
+        renameSync: fs.renameSync, copyFileSync: fs.copyFileSync, mkdirSync: fs.mkdirSync,
+        openSync: ((f: fs.PathLike, flags: fs.OpenMode) => { log.push(`open ${path.basename(String(f))}`); return fs.openSync(f, flags); }) as CacheFs['openSync'],
+        unlinkSync: (f: fs.PathLike) => { log.push(`unlink ${path.basename(String(f))}`); fs.unlinkSync(f); },
+    };
+}
+
+describe('chats panel: usage', () => {
+    it('PN-U1 usage: progress, then the figures; rebuild deletes the cache before the scan; a bad period is ignored', async () => {
+        const storage = tmpDir('lite-usage-');
+        const log: string[] = [];
+        const usage = new UsageService({ storageDir: storage, cacheEnabled: () => true, fs: recordingCacheFs(log) });
+        const { p, panel } = await setup({ usage });
+        expect(await handleChatsMessage(p, { command: 'usage', period: 7 })).toBe('done');
+        const types = posted(panel).map((x) => x.type).filter((t) => t === 'usage' || t === 'usageProgress');
+        expect(types[0]).toBe('usageProgress');
+        expect(types.at(-1)).toBe('usage');
+        const last = posted(panel).at(-1) as Extract<HostMessage, { type: 'usage' }>;
+        expect(last.partial).toBe(false);
+        expect(last.usage.period).toBe(7);
+        expect(last.usage.cacheBytes).toBe(1234);
+        expect(last.usage.coverage).toContain('2 chats could not be read.');
+        expect(fs.existsSync(path.join(storage, CACHE_FILE))).toBe(true);
+        log.length = 0;
+        expect(await handleChatsMessage(p, { command: 'usage', period: 7, rebuild: true })).toBe('done');
+        expect(log[0]).toBe(`unlink ${CACHE_FILE}`);
+        expect(log.indexOf(`unlink ${CACHE_FILE}`)).toBeLessThan(log.indexOf(`open ${CACHE_FILE}.tmp`));
+        expect(await handleChatsMessage(p, { command: 'usage', period: 12 })).toBe('ignored');
+        expect(await handleChatsMessage(p, { command: 'usage', period: 'all', assistants: ['nope'] })).toBe('ignored');
+    });
+
+    it('PN-U2 filterProject: a project of the last usage data shows the Chats tab filtered; another is ignored', async () => {
+        const usage = new UsageService({ storageDir: tmpDir('lite-usage-'), cacheEnabled: () => false });
+        const { p, panel } = await setup({ usage });
+        expect(await handleChatsMessage(p, { command: 'filterProject', project: 'demo-repo' })).toBe('ignored');
+        await handleChatsMessage(p, { command: 'usage', period: 'all' });
+        expect(await handleChatsMessage(p, { command: 'filterProject', project: 'demo-repo' })).toBe('done');
+        expect(posted(panel).at(-1)).toEqual({ type: 'show', tab: 'chats', filter: 'demo-repo' });
+        expect(await handleChatsMessage(p, { command: 'filterProject', project: 'C:/Users/x' })).toBe('ignored');
+        expect(await handleChatsMessage(p, { command: 'openChat', id: 'claude:one' })).toBe('done');
+        expect(posted(panel).at(-1)).toEqual({ type: 'show', tab: 'chats', openId: 'claude:one' });
+        expect(await handleChatsMessage(p, { command: 'openChat', id: 'claude:missing' })).toBe('ignored');
+    });
+
+    it('PN-U3 exportAtRisk: a folder inside a chat store is refused; a valid one gets one redacted .md per chat due', async () => {
+        const now = Date.parse('2026-11-28T12:00:00Z');
+        const src = tmpDir('lite-src-');
+        const mk = (name: string, ageDays: number): SessionRef => {
+            const file = path.join(src, `${name}.jsonl`);
+            const rec = { type: 'user', uuid: `u-${name}`, sessionId: name, timestamp: '2026-10-30T10:00:00.000Z', cwd: '/home/test/demo', message: { role: 'user', content: `${name}: my token is ${TOKEN}` } };
+            fs.writeFileSync(file, `${JSON.stringify(rec)}
+`);
+            return { assistant: 'claude', id: `claude:${name}`, file, size: fs.statSync(file).size, mtimeMs: now - ageDays * 24 * 3600 * 1000 };
+        };
+        const sessions = [mk('due-a', 25), mk('due-b', 28), mk('young', 3)];
+        const store = tmpDir('lite-store-');
+        const refused = await setup({ sessions, store, openFolder: path.join(store, 'sub'), cleanupDays: 30 });
+        expect(await handleChatsMessage(refused.p, { command: 'exportAtRisk' })).toBe('refused');
+        expect(fs.existsSync(path.join(store, 'sub'))).toBe(false);
+        const out = tmpDir('lite-out-');
+        const ok = await setup({ sessions, store, openFolder: out, cleanupDays: 30 });
+        expect(await handleChatsMessage(ok.p, { command: 'exportAtRisk' })).toBe('done');
+        const files = fs.readdirSync(out).sort();
+        expect(files).toHaveLength(2);
+        for (const f of files) {
+            const md = fs.readFileSync(path.join(out, f), 'utf8');
+            expect(md).toContain('[REDACTED]');
+            expect(md).not.toContain(TOKEN);
+        }
+        expect(fs.readFileSync(path.join(out, files[0]), 'utf8') + fs.readFileSync(path.join(out, files[1]), 'utf8')).not.toContain('young:');
+        expect(posted(ok.panel).at(-1)).toEqual({ type: 'exported', count: 2, folder: out });
     });
 });
 
@@ -231,9 +305,9 @@ describe('webview bundle', () => {
         }
     });
 
-    it('Z-1 the page script stays small (≤ 45 KB minified)', () => {
+    it('Z-1 the page script and style stay small (≤ 70 KB minified, the 0.4.0 dashboard)', () => {
         expect(web.js.length).toBeGreaterThan(5000);
-        expect(Buffer.byteLength(web.js) + Buffer.byteLength(web.css)).toBeLessThanOrEqual(45 * 1024);
+        expect(Buffer.byteLength(web.js) + Buffer.byteLength(web.css)).toBeLessThanOrEqual(70 * 1024);
     });
 });
 
@@ -254,5 +328,106 @@ describe('collectChatStats', () => {
             expect(x.date).toBe(d.date);
             expect(x.copilot + x.claude + x.codex).toBe(d.count);
         });
+    });
+});
+
+/** PN-L1…PN-L5 (LD-8, LD-9, LD-6): saving a card, exporting a report, opening a file touched by AI. */
+describe('chats panel: dashboard actions', () => {
+    const NOW = Date.parse('2026-11-28T12:00:00Z');
+    const figures = { period: 30 as const, from: '2026-10-30', to: '2026-11-28', prompts: 5, activeDays: 2, streak: 1, longest: 2, tokens: { copilot: 0, claude: 1000, codex: 0 }, credits: null };
+    const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+
+    it('PN-L1 saveCard: an SVG holding a project name is refused and nothing written; a clean one writes exactly the chosen file', async () => {
+        const { renderPeriodCardSvg } = await import('../src/render/period-card');
+        const clean = renderPeriodCardSvg(figures);
+        const leaky = clean.replace('My AI coding month', 'My AI coding month demo');
+        const out = tmpDir('lite-card-');
+        const refused = await setup({ saveTarget: path.join(out, 'leak.svg') });
+        expect(await handleChatsMessage(refused.p, { command: 'saveCard', svg: leaky, png: PNG })).toBe('refused');
+        expect(refused.m.calls.some((c) => c.name === 'window.showSaveDialog')).toBe(false);
+        expect(fs.readdirSync(out)).toEqual([]);
+
+        const svgRun = await setup({ saveTarget: path.join(out, 'card.svg') });
+        expect(await handleChatsMessage(svgRun.p, { command: 'saveCard', svg: clean, png: PNG })).toBe('done');
+        expect(fs.readFileSync(path.join(out, 'card.svg'), 'utf8')).toBe(clean);
+        expect(posted(svgRun.panel).at(-1)).toEqual({ type: 'saved', what: 'card', files: 1 });
+        const pngRun = await setup({ saveTarget: path.join(out, 'card.png') });
+        expect(await handleChatsMessage(pngRun.p, { command: 'saveCard', svg: clean, png: PNG })).toBe('done');
+        expect(fs.readFileSync(path.join(out, 'card.png')).equals(Buffer.from('iVBORw0KGgo=', 'base64'))).toBe(true);
+        expect(fs.readdirSync(out).sort()).toEqual(['card.png', 'card.svg']);
+        // No PNG could be made in the page: a .png target is refused, not written empty.
+        const emptyRun = await setup({ saveTarget: path.join(out, 'empty.png') });
+        expect(await handleChatsMessage(emptyRun.p, { command: 'saveCard', svg: clean, png: 'data:image/png;base64,' })).toBe('refused');
+        expect(fs.existsSync(path.join(out, 'empty.png'))).toBe(false);
+        // Not an SVG, or not a PNG data URL: not even a message.
+        expect(await handleChatsMessage(svgRun.p, { command: 'saveCard', svg: '<html>', png: PNG })).toBe('ignored');
+        expect(await handleChatsMessage(svgRun.p, { command: 'saveCard', svg: clean, png: 'data:text/html,x' })).toBe('ignored');
+    });
+
+    it('PN-L2 exportReport: nothing before the figures; a target in a chat store is refused; a valid one writes one .md', async () => {
+        const store = tmpDir('lite-store-');
+        const refused = await setup({ store, saveTarget: path.join(store, 'report.md'), usage: new UsageService({ storageDir: tmpDir('lite-usage-'), cacheEnabled: () => false }) });
+        expect(await handleChatsMessage(refused.p, { command: 'exportReport', includeProjects: false })).toBe('ignored');
+        await handleChatsMessage(refused.p, { command: 'usage', period: 7 });
+        expect(await handleChatsMessage(refused.p, { command: 'exportReport', includeProjects: false })).toBe('refused');
+        expect(fs.existsSync(path.join(store, 'report.md'))).toBe(false);
+
+        const out = tmpDir('lite-report-');
+        const ok = await setup({ saveTarget: path.join(out, 'report.md'), usage: new UsageService({ storageDir: tmpDir('lite-usage-'), cacheEnabled: () => false }) });
+        await handleChatsMessage(ok.p, { command: 'usage', period: 7 });
+        expect(await handleChatsMessage(ok.p, { command: 'exportReport', includeProjects: false })).toBe('done');
+        expect(fs.readdirSync(out)).toEqual(['report.md']);
+        const md = fs.readFileSync(path.join(out, 'report.md'), 'utf8');
+        expect(md.startsWith('# AI coding usage: Last 7 days\n')).toBe(true);
+        expect(md).toContain('made 2026-11-28 12:00 UTC');
+        expect(md).not.toContain('## Projects');
+        expect(posted(ok.panel).at(-1)).toEqual({ type: 'saved', what: 'report', files: 1 });
+    });
+
+    it('PN-L3 axyomeLite.openDashboard opens the panel on Home', async () => {
+        const { activate } = await import('../src/extension');
+        ChatsPanel.current = undefined;
+        const m = createVscodeMock();
+        activate({ subscriptions: [], globalState: createMemento() } as unknown as vscodeTypes.ExtensionContext, m as unknown as typeof vscodeTypes);
+        await m.commands.executeCommand('axyomeLite.openDashboard');
+        expect(m.panels).toHaveLength(1);
+        const html = m.panels[0].html;
+        const i = html.indexOf('id="boot">') + 10;
+        expect((JSON.parse(html.slice(i, html.indexOf('</script>', i))) as Boot).tab).toBe('home');
+        expect(m.calls.find((x) => x.name === 'window.createWebviewPanel')?.args[1]).toBe('Axyome Lite');
+        ChatsPanel.current = undefined;
+    });
+
+    it('PN-L5 openFile: a file inside the workspace opens; one outside, one out of range and one before the figures are ignored', async () => {
+        const ws = tmpDir('lite-ws-');
+        const inside = path.join(ws, 'src', 'a.ts');
+        fs.mkdirSync(path.dirname(inside), { recursive: true });
+        fs.writeFileSync(inside, 'export const a = 1;\n');
+        const outside = path.join(tmpDir('lite-out-'), 'b.ts');
+        fs.writeFileSync(outside, 'export const b = 1;\n');
+        const chat = path.join(tmpDir('lite-src-'), 'edits.jsonl');
+        const edit = (id: string, file: string, at: string) => JSON.stringify({ type: 'assistant', uuid: id, sessionId: 'e', timestamp: at, cwd: ws, requestId: `r-${id}`, message: { role: 'assistant', model: 'm', content: [{ type: 'tool_use', id, name: 'Edit', input: { file_path: file } }], usage: { input_tokens: 1, output_tokens: 1 } } });
+        fs.writeFileSync(chat, [
+            JSON.stringify({ type: 'user', uuid: 'u1', sessionId: 'e', timestamp: '2026-11-28T10:00:00.000Z', cwd: ws, message: { role: 'user', content: 'edit both files' } }),
+            edit('t1', inside, '2026-11-28T10:01:00.000Z'), edit('t2', inside, '2026-11-28T10:02:00.000Z'), edit('t3', outside, '2026-11-28T10:03:00.000Z'),
+        ].join('\n') + '\n');
+        const sessions: SessionRef[] = [{ assistant: 'claude', id: 'claude:edits', file: chat, size: fs.statSync(chat).size, mtimeMs: NOW }];
+        const { m, p, panel } = await setup({ sessions, usage: new UsageService({ storageDir: tmpDir('lite-usage-'), cacheEnabled: () => false }) });
+        m.workspace.workspaceFolders = [{ uri: m.Uri.file(ws) }];
+        expect(await handleChatsMessage(p, { command: 'openFile', index: 0 })).toBe('ignored');
+        await handleChatsMessage(p, { command: 'usage', period: 7 });
+        const view = (posted(panel).at(-1) as Extract<HostMessage, { type: 'usage' }>).usage;
+        expect(view.topFiles).toHaveLength(2);
+        expect(view.topFiles[0]).toEqual({ path: 'src/a.ts', edits: 2, chats: 1, inWorkspace: true });
+        expect(view.topFiles[1]).toMatchObject({ edits: 1, chats: 1, inWorkspace: false });
+        expect(JSON.stringify(view)).not.toContain(inside);
+        expect('topFilePaths' in view).toBe(false);
+        expect(await handleChatsMessage(p, { command: 'openFile', index: 0 })).toBe('done');
+        expect(m.calls.find((c) => c.name === 'workspace.openTextDocument')?.args[0]).toBe(m.Uri.file(inside).toString());
+        const opened = m.calls.filter((c) => c.name === 'workspace.openTextDocument').length;
+        expect(await handleChatsMessage(p, { command: 'openFile', index: 1 })).toBe('ignored');
+        expect(await handleChatsMessage(p, { command: 'openFile', index: 7 })).toBe('ignored');
+        expect(await handleChatsMessage(p, { command: 'openFile', index: -1 })).toBe('ignored');
+        expect(m.calls.filter((c) => c.name === 'workspace.openTextDocument')).toHaveLength(opened);
     });
 });

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.0
+
+**A dashboard.** The Chats panel is now **Axyome Lite**, a dashboard with a header (period, assistant and project, refresh), one status line, and seven tabs:
+
+- **Home**: today's prompts, tokens, Copilot credits and Codex limit; your streak of days with at least one prompt and the last 14 days; this week against last week; a warning before Claude Code deletes old chats.
+- **Chats**: the chat list and the reader, as before.
+- **Activity**: prompts per day, a weekday × hour heatmap of when you prompt, and this year's calendar of active days.
+- **AI**: Overview (your figures against the previous period and tokens per assistant; then your chats per assistant, their disk space and your largest chats, counted over every chat whatever the period), Models, Tools, Top chats, and **Files**: the files your assistants edited most, with the number of edits and chats. A file inside the open folder opens with a click.
+- **Projects**: prompts, tokens and credits per project, with the last 30 days; a click shows that project's chats.
+- **Limits**: Copilot credits per day this month, your Codex limit windows, and Claude Code's chat retention.
+- **Where**: where each assistant keeps its chats on this computer.
+
+For today, the last 7, 30 or 90 days or all time, and for one or all three assistants, the dashboard counts prompts, requests, tool calls, active days, tokens (input, output, cache read, cache write, cache hit rate) and Copilot credits, from the chats where Copilot recorded them. Every chart can be shown as a table. A page left on the old Stats tab opens on AI.
+
+**Status bar.** An item shows today's prompts and tokens (`💬 42 · 1.2 M tok`), or your Codex limit with `axyomeLite.statusBar` set to `codex`. Its tooltip gives the figures per assistant; a click opens the dashboard. `off` removes it, and then nothing is read in the background. Axyome Lite now starts with VS Code for this item.
+
+**Share and export.** **Share my month** (or day, week, quarter) makes a picture of the period with counts only: prompts, active days, streak, tokens per assistant and credits. It never holds a file path, chat title, project, user name or model name; you save it as PNG or SVG where you choose, and nothing is uploaded. **Export report** saves the period's tables as Markdown, with project names only when you tick the box.
+
+**Usage cache.** The first open reads every chat once, showing its progress; Axyome Lite then keeps a summary of counts per chat file in its own storage, so later opens are quick. The summary holds counts and the paths of the files your assistants edited, never chat text or file content. **Rebuild** reads everything again; `axyomeLite.usage.cache` turns the cache off. The reading runs in a background thread, and large Copilot chats are read one request at a time.
+
+**Command line.** `axyome-lite usage` prints the same figures (`--today`, `--days 7|30|90`, `--all`, `--assistant`, `--json`, and `--heatmap` for the weekday × hour grid). `axyome-lite report` writes the period's tables as Markdown (`--projects`, `-o file.md`). `axyome-lite card` writes the share picture as SVG with a page that saves a PNG. `axyome-lite stats` also prints the chats per day and your largest chats.
+
+**Settings.** New: `axyomeLite.statusBar` (`today`, `codex` or `off`). `axyomeLite.dashboard.days` also accepts `0` (today) and `-1` (all time).
+
+**Name.** The extension is now listed as "Axyome Lite — Claude Code Usage, Copilot Usage & Codex Usage Dashboard + Chat History".
+
 ## 0.2.1
 
 The Chats panel list shows each Claude Code chat's project folder name (for example `my-app`), as the Chats view does, instead of the folder name Claude Code uses for its own storage. Filtering by project name now finds Claude Code chats too.

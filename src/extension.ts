@@ -1,6 +1,9 @@
-/** Axyome Lite activation: the Chats view, the Chats panel and the commands. */
+/** Axyome Lite activation: the Chats view, the dashboard panel, the status-bar item and the commands. */
 // Type-only: the runtime module is loaded in activate(), so tests can inject the API (no vitest alias config).
 import type * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { LiteError, type SessionRef } from './model';
 import { discoverAll, storeRoots, whereReportMarkdown, type Discovery } from './locate';
 import { claudeRetentionNote, collectWrapped, RETENTION_NOTE, wrappedTokens } from './stats/wrapped';
@@ -11,6 +14,17 @@ import { ChatsPanel, type PanelDeps } from './vscode/chats-panel';
 import { copyChat, exportChat, openPreview, openSource, readSettings, type ActionDeps } from './vscode/actions';
 import { ConversationDocumentProvider, PREVIEW_SCHEME } from './vscode/preview';
 import { xmHandoff } from './vscode/xm-handoff';
+import { CACHE_FILE } from './usage/cache';
+import { readCleanupPeriod } from './usage/retention';
+import { usageRefs } from './usage/scan';
+import { UsageService } from './usage/worker';
+import { modeOf, OPEN_DASHBOARD, StatusBarController } from './vscode/status-bar';
+
+/** dist/usage-worker.js beside dist/extension.js; absent when running from source (the scan then runs in process). */
+export function workerPathFor(dir: string, exists: (p: string) => boolean = fs.existsSync): string | undefined {
+    const p = path.join(dir, 'usage-worker.js');
+    return exists(p) ? p : undefined;
+}
 
 export const COMMANDS = [
     'axyomeLite.showChats',
@@ -24,6 +38,7 @@ export const COMMANDS = [
     'axyomeLite.showDashboard',
     'axyomeLite.refresh',
     'axyomeLite.showWrapped',
+    'axyomeLite.openDashboard',
 ] as const;
 
 function refOf(arg: unknown, sessions: readonly SessionRef[]): SessionRef | undefined {
@@ -45,7 +60,20 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
     };
     const current = async (): Promise<Discovery> => discovery ?? refresh();
     const actions: ActionDeps = { api, docs, globalState: context.globalState, current };
-    const panelDeps: PanelDeps = { actions, refresh, titleOf: (r) => tree.titleOf(r), labelOf: (r) => tree.labelOf(r) };
+    let log: vscode.OutputChannel | undefined;
+    const storageDir = context.globalStorageUri?.fsPath;
+    const usage = storageDir ? new UsageService({
+        storageDir,
+        workerPath: workerPathFor(__dirname),
+        cacheEnabled: () => api.workspace.getConfiguration('axyomeLite').get<boolean>('usage.cache', true),
+        log: (line) => { log ??= api.window.createOutputChannel('Axyome Lite'); log.appendLine(line); },
+    }) : undefined;
+    const panelDeps: PanelDeps = {
+        actions, refresh, titleOf: (r) => tree.titleOf(r), labelOf: (r) => tree.labelOf(r),
+        usage,
+        cleanup: () => readCleanupPeriod(os.homedir()),
+        cacheBytes: () => { try { return storageDir ? fs.statSync(path.join(storageDir, CACHE_FILE)).size : null; } catch { return null; } },
+    };
 
     const withRef = (fn: (ref: SessionRef) => Promise<unknown>) => async (arg: unknown): Promise<void> => {
         const d = await current();
@@ -76,7 +104,8 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
         api.commands.registerCommand('axyomeLite.exportConversation', withRef((ref) => exportChat(actions, ref))),
         api.commands.registerCommand('axyomeLite.copyConversation', withRef((ref) => copyChat(actions, ref))),
         api.commands.registerCommand('axyomeLite.searchAllChats', async () => { await xmHandoff(api); }),
-        api.commands.registerCommand('axyomeLite.showDashboard', async () => { await ChatsPanel.show(panelDeps, 'stats'); }),
+        api.commands.registerCommand('axyomeLite.showDashboard', async () => { await ChatsPanel.show(panelDeps, 'home'); }),
+        api.commands.registerCommand(OPEN_DASHBOARD, async () => { await ChatsPanel.show(panelDeps, 'home'); }),
         api.commands.registerCommand('axyomeLite.showWrapped', async () => {
             const d = await refresh();
             const now = Date.now();
@@ -91,7 +120,24 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
                 note: claudeRetentionNote(d.sessions, now) ? RETENTION_NOTE : undefined,
             }, storeRoots(d));
         }),
+        { dispose: () => { usage?.abort(); log?.dispose(); } },
     );
+    // LD-7: the status-bar item (setting axyomeLite.statusBar: today, codex, off). With `off`: no item, timer or scan.
+    if (usage) {
+        const status = new StatusBarController({
+            api,
+            usage,
+            refs: async () => usageRefs(await current()),
+            mode: () => modeOf(api.workspace.getConfiguration('axyomeLite').get<string>('statusBar', 'today')),
+            cacheEnabled: () => api.workspace.getConfiguration('axyomeLite').get<boolean>('usage.cache', true),
+            log: (line) => { log ??= api.window.createOutputChannel('Axyome Lite'); log.appendLine(line); },
+        });
+        status.start();
+        context.subscriptions.push(
+            status,
+            api.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('axyomeLite.statusBar') || e.affectsConfiguration('axyomeLite.usage.cache')) { status.start(); } }),
+        );
+    }
     void refresh();
 }
 

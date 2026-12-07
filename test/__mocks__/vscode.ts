@@ -6,7 +6,7 @@ import * as path from 'path';
 
 export interface Recorded { name: string; args: unknown[] }
 
-export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: string; config?: Record<string, unknown>; pick?: string } = {}) {
+export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: string; openFolder?: string; config?: Record<string, unknown>; pick?: string } = {}) {
     const calls: Recorded[] = [];
     const commands = new Map<string, (...a: unknown[]) => unknown>();
     const state = new Map<string, unknown>();
@@ -40,18 +40,28 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
     }
 
     const panels: { html: string; disposeHandlers: (() => void)[]; revealed: number; messageHandlers: ((m: unknown) => void)[]; posted: unknown[]; options: unknown }[] = [];
+    /** Status-bar items as created (LD-7): what the item shows, and whether it is shown or disposed. */
+    const statusItems: { id: string; alignment: number; priority: number | undefined; name?: string; text: string; tooltip?: string; command?: string; shown: boolean; disposed: boolean }[] = [];
+    const windowStateListeners: ((s: { focused: boolean }) => void)[] = [];
+    const configListeners: ((e: { affectsConfiguration(s: string): boolean }) => void)[] = [];
 
     const api = {
         calls,
         commandsRegistered: commands,
         globalStateMap: state,
         panels,
+        statusItems,
+        /** Fires window.onDidChangeWindowState. */
+        fireWindowState: (focused: boolean): void => { for (const l of [...windowStateListeners]) { l({ focused }); } },
+        /** Fires workspace.onDidChangeConfiguration for one setting. */
+        fireConfigChange: (setting: string): void => { for (const l of [...configListeners]) { l({ affectsConfiguration: (s: string) => s === setting }); } },
         Uri,
         EventEmitter,
         TreeItem,
         ThemeIcon: class { constructor(readonly id: string) {} },
         TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
         ViewColumn: { Active: -1, One: 1 },
+        StatusBarAlignment: { Left: 1, Right: 2 },
         extensions: {
             getExtension: (id: string): unknown => { calls.push({ name: 'extensions.getExtension', args: [id] }); return opts.xmInstalled ? { id } : undefined; },
         },
@@ -73,7 +83,28 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
             showWarningMessage: async (msg: string): Promise<undefined> => { calls.push({ name: 'window.showWarningMessage', args: [msg] }); return undefined; },
             showErrorMessage: async (msg: string): Promise<undefined> => { calls.push({ name: 'window.showErrorMessage', args: [msg] }); return undefined; },
             showSaveDialog: async (o: unknown): Promise<Uri | undefined> => { calls.push({ name: 'window.showSaveDialog', args: [o] }); return opts.saveTarget ? Uri.file(opts.saveTarget) : undefined; },
+            showOpenDialog: async (o: unknown): Promise<Uri[] | undefined> => { calls.push({ name: 'window.showOpenDialog', args: [o] }); return opts.openFolder ? [Uri.file(opts.openFolder)] : undefined; },
+            createOutputChannel: (name: string) => {
+                calls.push({ name: 'window.createOutputChannel', args: [name] });
+                return { appendLine: (l: string) => { calls.push({ name: 'output.appendLine', args: [l] }); }, dispose: () => undefined };
+            },
             showTextDocument: async (d: unknown, o?: unknown): Promise<unknown> => { calls.push({ name: 'window.showTextDocument', args: [d, o] }); return {}; },
+            createStatusBarItem: (id: string, alignment: number, priority?: number) => {
+                calls.push({ name: 'window.createStatusBarItem', args: [id, alignment, priority] });
+                const item = {
+                    id, alignment, priority, text: '', shown: false, disposed: false,
+                    name: undefined as string | undefined, tooltip: undefined as string | undefined, command: undefined as string | undefined,
+                    show: () => { item.shown = true; },
+                    hide: () => { item.shown = false; },
+                    dispose: () => { item.disposed = true; item.shown = false; },
+                };
+                statusItems.push(item);
+                return item;
+            },
+            onDidChangeWindowState: (l: (s: { focused: boolean }) => void) => {
+                windowStateListeners.push(l);
+                return { dispose: () => { const i = windowStateListeners.indexOf(l); if (i >= 0) { windowStateListeners.splice(i, 1); } } };
+            },
             createWebviewPanel: (viewType: string, title: string, column: number, options: unknown) => {
                 calls.push({ name: 'window.createWebviewPanel', args: [viewType, title, column, options] });
                 const p = { html: '', disposeHandlers: [] as (() => void)[], revealed: 0, messageHandlers: [] as ((m: unknown) => void)[], posted: [] as unknown[], options };
@@ -99,6 +130,10 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
                     return (v === undefined ? def : v) as T;
                 },
             }),
+            onDidChangeConfiguration: (l: (e: { affectsConfiguration(s: string): boolean }) => void) => {
+                configListeners.push(l);
+                return { dispose: () => { const i = configListeners.indexOf(l); if (i >= 0) { configListeners.splice(i, 1); } } };
+            },
             registerTextDocumentContentProvider: (scheme: string, p: unknown) => { calls.push({ name: 'workspace.registerTextDocumentContentProvider', args: [scheme, p] }); return { dispose: () => undefined }; },
             openTextDocument: async (u: Uri): Promise<unknown> => { calls.push({ name: 'workspace.openTextDocument', args: [u.toString()] }); return { uri: u }; },
         },

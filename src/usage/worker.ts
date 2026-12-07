@@ -1,0 +1,166 @@
+/**
+ * The usage scan off the extension host thread.
+ *
+ * Worker side: dist/usage-worker.js runs scanUsage over the refs it is given and posts progress, each summary it reads
+ * and finally every summary. Host side: UsageService loads the cache, runs one worker at a time, can abort it, and
+ * saves the cache. Without a worker file (tests from source) or when the worker fails, the scan runs in process.
+ */
+import { isMainThread, parentPort, Worker, workerData } from 'worker_threads';
+import { deleteUsageCache, emptyCache, loadUsageCache, saveUsageCache, type CacheFs, type Loaded } from './cache';
+import { scanUsage, type ScanProgress } from './scan';
+import type { FileSummary, UsageRef } from './summary';
+
+export const WORKER_KIND = 'axyome-lite-usage';
+
+/** `quiet`: no progress or per-file posts (the status bar's scans, LD-7). */
+export type WorkerIn = { kind: typeof WORKER_KIND; refs: UsageRef[]; cached: Record<string, FileSummary>; quiet?: boolean };
+export type WorkerOut =
+    | { type: 'progress'; progress: ScanProgress }
+    | { type: 'summary'; summary: FileSummary }
+    | { type: 'done'; files: Record<string, FileSummary>; read: number; fromCache: number; aborted: boolean };
+
+/** The worker body (exported for tests); `post` and `onAbort` are the port. */
+export async function runWorker(input: WorkerIn, post: (m: WorkerOut) => void, onAbort: (fn: () => void) => void): Promise<void> {
+    let aborted = false;
+    onAbort(() => { aborted = true; });
+    const res = await scanUsage(input.refs, input.cached, {
+        signal: { get aborted() { return aborted; } },
+        ...(input.quiet ? {} : {
+            onProgress: (progress: ScanProgress) => post({ type: 'progress', progress }),
+            onSummary: (summary: FileSummary) => post({ type: 'summary', summary }),
+        }),
+    });
+    post({ type: 'done', ...res });
+}
+
+if (!isMainThread && parentPort && (workerData as WorkerIn | undefined)?.kind === WORKER_KIND) {
+    const port = parentPort;
+    void runWorker(workerData as WorkerIn, (m) => port.postMessage(m), (fn) => port.on('message', (m: unknown) => { if ((m as { type?: string })?.type === 'abort') { fn(); } }));
+}
+
+export interface UsageScan {
+    files: FileSummary[];
+    read: number;
+    fromCache: number;
+    /**
+     * 'rebuilt' (a bad cache was set aside), 'upgraded' (a 0.3.0 cache was read again once), 'not-cached' (the cache
+     * could not be written), 'off' (setting false).
+     */
+    cacheNote?: 'rebuilt' | 'upgraded' | 'not-cached' | 'off';
+    savedAt: number;
+    aborted: boolean;
+}
+
+export interface UsageServiceOptions {
+    storageDir: string;
+    /** dist/usage-worker.js; undefined → in process. */
+    workerPath?: string;
+    cacheEnabled: () => boolean;
+    log?: (line: string) => void;
+    now?: () => number;
+    fs?: CacheFs;
+    createWorker?: (file: string, data: WorkerIn) => Worker;
+}
+
+/** One scan at a time; the last result is kept until the next `summaries` call with new refs. */
+export class UsageService {
+    private running: Promise<UsageScan> | undefined;
+    private worker: Worker | undefined;
+    private partial: Record<string, FileSummary> = {};
+    private base: Record<string, FileSummary> = {};
+    private stopping = false;
+    private readonly listeners = new Set<(scan: UsageScan) => void>();
+    private last: UsageScan | undefined;
+
+    constructor(private readonly opts: UsageServiceOptions) {}
+
+    /** Called after every completed scan, whoever started it (the status bar follows the dashboard's scans). */
+    onDidScan(listener: (scan: UsageScan) => void): { dispose(): void } {
+        this.listeners.add(listener);
+        return { dispose: () => { this.listeners.delete(listener); } };
+    }
+
+    /** The last completed scan, if any. */
+    get lastScan(): UsageScan | undefined { return this.last; }
+
+    /** Deletes the cache (the page's Rebuild). */
+    rebuild(): void { deleteUsageCache(this.opts.storageDir, this.opts.fs); }
+
+    /** Summaries for `refs`, read from the cache where unchanged. Concurrent calls share one scan. */
+    summaries(refs: readonly UsageRef[], onProgress?: (p: ScanProgress, partial: FileSummary[]) => void, opts: { quiet?: boolean } = {}): Promise<UsageScan> {
+        if (this.running) { return this.running; }
+        this.running = this.run(refs, onProgress, opts.quiet === true)
+            .then((scan) => {
+                this.last = scan;
+                for (const l of [...this.listeners]) { try { l(scan); } catch { /* a listener never breaks the scan */ } }
+                return scan;
+            })
+            .finally(() => { this.running = undefined; });
+        return this.running;
+    }
+
+    private async run(refs: readonly UsageRef[], onProgress: ((p: ScanProgress, partial: FileSummary[]) => void) | undefined, quiet: boolean): Promise<UsageScan> {
+        this.stopping = false;
+        const enabled = this.opts.cacheEnabled();
+        const loaded: Loaded = enabled ? loadUsageCache(this.opts.storageDir, this.opts.fs) : { cache: emptyCache(), rebuilt: false };
+        const cached = loaded.cache.files;
+        const wanted = new Set(refs.map((r) => r.file));
+        this.base = Object.fromEntries(Object.entries(cached).filter(([f]) => wanted.has(f)));
+        this.partial = {};
+        const current = (): FileSummary[] => Object.values({ ...this.base, ...this.partial });
+        const progress = (p: ScanProgress): void => { onProgress?.(p, current()); };
+        let res: { files: Record<string, FileSummary>; read: number; fromCache: number; aborted: boolean };
+        try {
+            res = this.opts.workerPath ? await this.viaWorker(refs, cached, progress, quiet) : await this.inProcess(refs, cached, progress);
+        } catch (e) {
+            this.opts.log?.(`usage scan: worker failed (${(e as Error).message}); scanning in process`);
+            res = await this.inProcess(refs, cached, progress);
+        }
+        // A complete scan drops files that are gone; an aborted one keeps what was there and adds what was read.
+        const files = res.aborted ? { ...cached, ...res.files } : res.files;
+        const saved = saveUsageCache(this.opts.storageDir, { ...emptyCache(), files }, { enabled, now: this.opts.now }, this.opts.fs);
+        if (saved === 'failed') { this.opts.log?.('usage scan: the cache could not be written'); }
+        const cacheNote = !enabled ? 'off' : saved === 'failed' ? 'not-cached' : loaded.rebuilt ? 'rebuilt' : loaded.upgraded ? 'upgraded' : undefined;
+        return { files: Object.values(res.files), read: res.read, fromCache: res.fromCache, savedAt: this.opts.now?.() ?? Date.now(), aborted: res.aborted, ...(cacheNote ? { cacheNote } : {}) };
+    }
+
+    private async inProcess(refs: readonly UsageRef[], cached: Record<string, FileSummary>, progress: (p: ScanProgress) => void) {
+        const self = this;
+        return scanUsage(refs, cached, {
+            signal: { get aborted() { return self.stopping; } },
+            onProgress: progress,
+            onSummary: (s) => { this.partial[s.file] = s; },
+        });
+    }
+
+    private viaWorker(refs: readonly UsageRef[], cached: Record<string, FileSummary>, progress: (p: ScanProgress) => void, quiet: boolean) {
+        return new Promise<{ files: Record<string, FileSummary>; read: number; fromCache: number; aborted: boolean }>((resolve, reject) => {
+            const data: WorkerIn = { kind: WORKER_KIND, refs: [...refs], cached, ...(quiet ? { quiet: true } : {}) };
+            const w = (this.opts.createWorker ?? ((f, d) => new Worker(f, { workerData: d })))(this.opts.workerPath as string, data);
+            this.worker = w;
+            let settled = false;
+            const finish = (fn: () => void): void => { if (!settled) { settled = true; this.worker = undefined; fn(); } };
+            w.on('message', (m: WorkerOut) => {
+                if (m.type === 'progress') { progress(m.progress); } else if (m.type === 'summary') { this.partial[m.summary.file] = m.summary; } else if (m.type === 'done') {
+                    finish(() => resolve({ files: m.files, read: m.read, fromCache: m.fromCache, aborted: m.aborted }));
+                    void w.terminate();
+                }
+            });
+            w.on('error', (e) => finish(() => reject(e)));
+            w.on('exit', (code) => finish(() => {
+                // Terminated by abort(): keep what was read so far.
+                if (this.stopping) { resolve({ files: { ...this.partial }, read: Object.keys(this.partial).length, fromCache: 0, aborted: true }); } else { reject(new Error(`worker exited with code ${code}`)); }
+            }));
+        });
+    }
+
+    get scanning(): boolean { return this.running !== undefined; }
+
+    /** Stops a running scan (the panel was closed); the summaries read so far are saved by the scan's own end. */
+    abort(): void {
+        if (!this.running) { return; }
+        this.stopping = true;
+        const w = this.worker;
+        if (w) { void w.terminate(); }
+    }
+}

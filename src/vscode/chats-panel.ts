@@ -1,24 +1,36 @@
 /**
- * The Chats panel: a filterable list of every chat, a reader that shows each message's Markdown formatted, the
- * "My chats" figures as charts, and the "Where are my chats?" report.
+ * The dashboard panel "Axyome Lite" (LD-1): Home, a filterable list of every chat with a reader that shows each
+ * message's Markdown formatted, Activity, AI, Projects, Limits and the "Where are my chats?" report.
  *
  * The page runs one script, inlined with a nonce; it loads nothing and has no network access. Chat text reaches it
  * as data and is rendered with textContent only. The page names chats by id; this side checks each id against its own
- * list and never takes a path from the page. Writes happen only through the save dialog of "Export".
+ * list and never takes a path from the page (a file touched by AI is asked for by its index in the host's last list).
+ * Writes happen only through a save dialog: "Export", "Share my month" (the card) and "Export report".
  */
 import { randomBytes } from 'crypto';
+import * as fs from 'fs';
+import * as os from 'os';
 import type * as vscodeTypes from 'vscode';
 import { LiteError, type Conversation, type SessionRef } from '../model';
 import type { Peek } from '../read';
-import { whereReportMarkdown, type Discovery } from '../locate';
+import { storeRoots, whereReportMarkdown, type Discovery } from '../locate';
+import { exportTargetProblem } from '../locate/safe-path';
+import { cardFigures, cardLeaks, periodCardText } from '../render/period-card';
+import { renderPeriodReport } from '../report/period-report';
+import { workspaceRelative } from '../usage/files-touched';
 import { readConversation } from '../read';
 import { codeBlockText } from '../render/md-blocks';
 import { pageTurns } from '../render/pages';
 import { redactForExport } from '../render/redact';
 import { collectChatStats } from '../stats/collect';
-import { sumRecentTokens, type RecentTokens } from '../stats/tokens';
-import { copyChat, exportChat, openPreview, openSource, readSettings, type ActionDeps } from './actions';
-import { toWebviewMessage, type Boot, type ChatTurn, type HostMessage, type SessionRow, type StatsData, type Tab } from './chats-protocol';
+import { aggregateUsage, type Period, type UsageData } from '../usage/aggregate';
+import { chatsAtRisk, readCleanupPeriod, type CleanupPeriod } from '../usage/retention';
+import { usageRefs, type ScanProgress } from '../usage/scan';
+import type { FileSummary, UsageRef } from '../usage/summary';
+import type { UsageScan } from '../usage/worker';
+import { copyChat, exportChat, exportMany, openPreview, openSource, readSettings, type ActionDeps } from './actions';
+import { toWebviewMessage, type Boot, type ChatTurn, type HostMessage, type SessionRow, type StatsData, type Tab, type UsageView } from './chats-protocol';
+import { safeFileName } from './actions';
 import { xmHandoff } from './xm-handoff';
 
 declare const __CHATS_WEBVIEW_JS__: string | undefined;
@@ -37,9 +49,23 @@ export interface PanelDeps {
     /** Title and, for Claude Code, the cwd folder name, as the Chats view shows them (#369). */
     labelOf(ref: SessionRef): Peek;
     read?: (ref: SessionRef) => Promise<Conversation>;
-    tokens?: (d: Discovery, signal: { readonly aborted: boolean }) => Promise<RecentTokens>;
+    /** The usage scan (UsageService); one per extension, shared by panels. */
+    usage?: UsageSource;
+    /** `cleanupPeriodDays` from ~/.claude/settings.json (read only). */
+    cleanup?: () => CleanupPeriod;
+    /** Size of the usage cache file, for the "cache 3.1 MB" line. */
+    cacheBytes?: () => number | null;
     now?: () => number;
 }
+
+export interface UsageSource {
+    summaries(refs: readonly UsageRef[], onProgress?: (p: ScanProgress, partial: FileSummary[]) => void): Promise<UsageScan>;
+    rebuild(): void;
+    abort(): void;
+}
+
+/** How often a first scan posts partial figures to the page. */
+export const PARTIAL_EVERY_MS = 750;
 
 export type HandleResult = 'done' | 'ignored' | 'refused';
 
@@ -52,7 +78,7 @@ export function renderChatsShell(boot: Boot, nonce: string, js: string = WEBVIEW
     const csp = `default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';`;
     return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         + `<meta http-equiv="Content-Security-Policy" content="${csp}">`
-        + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Chats</title>'
+        + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Axyome Lite</title>'
         + `<style nonce="${nonce}">${css}</style></head><body><div id="app"></div>`
         + `<script type="application/json" id="boot">${jsonForScript(boot)}</script>`
         + `<script nonce="${nonce}">${js}</script></body></html>`;
@@ -98,14 +124,21 @@ export class ChatsPanel {
     private disposed = false;
     private generation = 0;
     private cache: { key: string; conv: Conversation; turns: ChatTurn[] } | undefined;
-    private tokens: RecentTokens | undefined;
-    private tokensStarted = false;
+    private usageScan: UsageScan | undefined;
+    private usageProjects = new Set<string>();
+    /** The last full view's data (report, card text) and the absolute paths behind its files touched (openFile). */
+    private lastData: UsageData | undefined;
+    private lastTopFilePaths: string[] = [];
 
     constructor(private readonly panel: vscodeTypes.WebviewPanel, private readonly deps: PanelDeps, private discovery: Discovery) {
-        panel.onDidDispose(() => { this.disposed = true; if (ChatsPanel.current === this) { ChatsPanel.current = undefined; } });
+        panel.onDidDispose(() => {
+            this.disposed = true;
+            this.deps.usage?.abort();
+            if (ChatsPanel.current === this) { ChatsPanel.current = undefined; }
+        });
     }
 
-    static async show(deps: PanelDeps, tab: Tab = 'chats', openId?: string): Promise<ChatsPanel> {
+    static async show(deps: PanelDeps, tab: Tab = 'home', openId?: string): Promise<ChatsPanel> {
         const cur = ChatsPanel.current;
         if (cur && !cur.disposed) {
             cur.panel.reveal();
@@ -114,7 +147,7 @@ export class ChatsPanel {
         }
         const { api } = deps.actions;
         const d = await deps.actions.current();
-        const panel = api.window.createWebviewPanel('axyomeLite.chats', 'Chats', api.ViewColumn.Active, {
+        const panel = api.window.createWebviewPanel('axyomeLite.chats', 'Axyome Lite', api.ViewColumn.Active, {
             enableScripts: true,
             enableFindWidget: true,
             enableCommandUris: false,
@@ -167,8 +200,100 @@ export class ChatsPanel {
                 const ref = byId.get(l.id);
                 return { id: l.id, assistant: l.assistant, size: l.size, title: l.title ?? (ref ? this.deps.titleOf(ref) : undefined) };
             }),
-            tokens: this.tokens ? { claude: this.tokens.claude, codex: this.tokens.codex } : 'counting',
         };
+    }
+
+    private workspaceFolders(): string[] {
+        return (this.deps.actions.api.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
+    }
+
+    private usageView(files: readonly FileSummary[], period: Period, assistants: UsageView['assistants'] | undefined, scan: Pick<UsageScan, 'savedAt' | 'cacheNote'>, project?: string, keep = false): UsageView {
+        const now = this.deps.now?.() ?? Date.now();
+        const byId = new Map(this.discovery.sessions.map((x) => [x.id, x]));
+        const data = aggregateUsage(files, {
+            period, now, assistants, project,
+            titleOf: (id) => { const ref = byId.get(id); return ref ? (ref.title ?? this.deps.titleOf(ref)) : undefined; },
+            workspaceFolders: this.workspaceFolders(),
+            home: os.homedir(),
+        });
+        const { topFilePaths, ...shown } = data;
+        if (keep) { this.lastData = data; this.lastTopFilePaths = topFilePaths; }
+        const projectNames = [...new Set(files.filter((f) => !f.skipped).map((f) => f.project ?? '(no project)'))].sort((a, b) => a.localeCompare(b));
+        const view: UsageView = { ...shown, projectNames, updatedAt: scan.savedAt, cacheBytes: this.deps.cacheBytes?.() ?? null, ...(scan.cacheNote ? { cacheNote: scan.cacheNote } : {}) };
+        if (data.assistants.includes('claude') && this.deps.cleanup) {
+            const c = this.deps.cleanup();
+            const risk = chatsAtRisk(this.discovery.sessions, c.days, now);
+            view.retention = { days: c.days, fromSetting: c.fromSetting, ...(c.problem ? { problem: c.problem } : {}), soon: risk.soon.length, past: risk.past.length };
+        }
+        this.usageProjects = new Set(data.projects.map((p) => p.project));
+        return view;
+    }
+
+    /** Words a card must never hold (LD-8, PC-2): the home folder, the user name, project names, titles, model names. */
+    private cardForbidden(): string[] {
+        const out = new Set<string>([os.homedir()]);
+        try { out.add(os.userInfo().username); } catch { /* no user name on this system */ }
+        for (const f of this.usageScan?.files ?? []) {
+            if (f.project) { out.add(f.project); }
+            for (const r of f.hours) { if (r.model) { out.add(r.model); } }
+        }
+        for (const s of this.discovery.sessions) { if (s.title) { out.add(s.title); } if (s.project) { out.add(s.project); } }
+        return [...out];
+    }
+
+    /** "Share my month": the page's SVG, checked; then the one file the user picks (PNG or SVG). */
+    private async saveCard(svg: string, png: string): Promise<HandleResult> {
+        const { api } = this.deps.actions;
+        const leaks = cardLeaks(svg, this.cardForbidden());
+        if (leaks.length) { void api.window.showErrorMessage('Axyome Lite: the card holds a name or path, so it was not saved.'); return 'refused'; }
+        const folder = api.workspace.workspaceFolders?.[0]?.uri;
+        const name = `axyome-lite-${this.lastData?.period ?? 'card'}.png`;
+        const target = await api.window.showSaveDialog({
+            defaultUri: folder ? api.Uri.joinPath(folder, name) : undefined,
+            filters: { 'PNG image': ['png'], 'SVG image': ['svg'] },
+            saveLabel: 'Save card',
+        });
+        if (!target) { return 'ignored'; }
+        const problem = exportTargetProblem(target.fsPath, storeRoots(this.discovery), true);
+        if (problem) { void api.window.showErrorMessage(`Axyome Lite: ${problem}`); return 'refused'; }
+        const pngBytes = Buffer.from(png.slice('data:image/png;base64,'.length), 'base64');
+        if (/\.svg$/i.test(target.fsPath)) { fs.writeFileSync(target.fsPath, svg, 'utf8'); } else {
+            if (pngBytes.length === 0) { void api.window.showErrorMessage('Axyome Lite: the PNG could not be made here. Save the card as .svg instead.'); return 'refused'; }
+            fs.writeFileSync(target.fsPath, pngBytes);
+        }
+        this.post({ type: 'saved', what: 'card', files: 1 });
+        void api.window.showInformationMessage(`Axyome Lite: card saved to ${target.fsPath.split(/[\\/]/).pop()}`);
+        return 'done';
+    }
+
+    private async exportReport(includeProjects: boolean): Promise<HandleResult> {
+        const { api } = this.deps.actions;
+        const d = this.lastData;
+        if (!d) { return 'ignored'; }
+        const folder = api.workspace.workspaceFolders?.[0]?.uri;
+        const target = await api.window.showSaveDialog({
+            defaultUri: folder ? api.Uri.joinPath(folder, safeFileName(`AI usage ${d.label}`)) : undefined,
+            filters: { Markdown: ['md'] },
+            saveLabel: 'Export report',
+        });
+        if (!target) { return 'ignored'; }
+        const problem = exportTargetProblem(target.fsPath, storeRoots(this.discovery), true);
+        if (problem) { void api.window.showErrorMessage(`Axyome Lite: ${problem}`); return 'refused'; }
+        const now = this.deps.now?.() ?? Date.now();
+        fs.writeFileSync(target.fsPath, renderPeriodReport(d, { includeProjects, generatedAt: new Date(now).toISOString() }), 'utf8');
+        this.post({ type: 'saved', what: 'report', files: 1 });
+        void api.window.showInformationMessage(`Axyome Lite: report saved to ${target.fsPath.split(/[\\/]/).pop()}`);
+        return 'done';
+    }
+
+    /** A file touched by AI, by index: opened only when it exists inside an open workspace folder. */
+    private async openFile(index: number): Promise<HandleResult> {
+        const { api } = this.deps.actions;
+        const file = this.lastTopFilePaths[index];
+        if (!file || workspaceRelative(file, this.workspaceFolders()) === undefined || !fs.existsSync(file)) { return 'ignored'; }
+        const doc = await api.workspace.openTextDocument(api.Uri.file(file));
+        await api.window.showTextDocument(doc, { preview: true });
+        return 'done';
     }
 
     /** Handles one message from the page. */
@@ -231,13 +356,50 @@ export class ChatsPanel {
             }
             case 'stats': {
                 this.post({ type: 'stats', stats: await this.statsData(m.days) });
-                if (!this.tokens && !this.tokensStarted) {
-                    this.tokensStarted = true;
-                    const d = this.discovery;
-                    const count = this.deps.tokens ?? ((dd, signal) => sumRecentTokens(dd.sessions, { signal, claudeSubagentFiles: dd.claudeSubagents }));
-                    this.tokens = await count(d, this.signal());
-                    this.post({ type: 'stats', stats: await this.statsData(m.days) });
+                return 'done';
+            }
+            case 'usage': {
+                const svc = this.deps.usage;
+                if (!svc) { return 'ignored'; }
+                if (m.rebuild) { this.usageScan = undefined; svc.rebuild(); }
+                const project = m.project;
+                if (!this.usageScan) {
+                    let last = 0;
+                    const scan = await svc.summaries(usageRefs(this.discovery), (p, partial) => {
+                        this.post({ type: 'usageProgress', done: p.done, total: p.total, fromCache: p.fromCache });
+                        const t = Date.now();
+                        if (t - last >= PARTIAL_EVERY_MS && p.done < p.total) {
+                            last = t;
+                            this.post({ type: 'usage', usage: this.usageView(partial, m.period, m.assistants, { savedAt: t }, project), partial: true });
+                        }
+                    });
+                    if (this.disposed) { return 'done'; }
+                    this.usageScan = scan.aborted ? undefined : scan;
+                    this.post({ type: 'usage', usage: this.usageView(scan.files, m.period, m.assistants, scan, project, true), partial: false });
+                    return 'done';
                 }
+                this.post({ type: 'usage', usage: this.usageView(this.usageScan.files, m.period, m.assistants, this.usageScan, project, true), partial: false });
+                return 'done';
+            }
+            case 'exportAtRisk': {
+                const c = this.deps.cleanup?.();
+                if (!c) { return 'ignored'; }
+                const risk = chatsAtRisk(this.discovery.sessions, c.days, this.deps.now?.() ?? Date.now());
+                const refs = [...risk.soon, ...risk.past];
+                if (!refs.length) { return 'ignored'; }
+                const r = await exportMany(this.deps.actions, refs);
+                if (r.result === 'refused') { return 'refused'; }
+                if (r.result === 'saved' && r.folder) { this.post({ type: 'exported', count: r.count, folder: r.folder }); }
+                return 'done';
+            }
+            case 'filterProject': {
+                if (!this.usageProjects.has(m.project)) { return 'ignored'; }
+                this.post({ type: 'show', tab: 'chats', filter: m.project });
+                return 'done';
+            }
+            case 'openChat': {
+                if (!this.find(m.id)) { return 'ignored'; }
+                this.post({ type: 'show', tab: 'chats', openId: m.id });
                 return 'done';
             }
             case 'where':
@@ -246,6 +408,7 @@ export class ChatsPanel {
             case 'refresh': {
                 this.discovery = await this.deps.refresh();
                 this.cache = undefined;
+                this.usageScan = undefined;
                 this.generation++;
                 this.post({ type: 'sessions', sessions: sessionRows(this.discovery.sessions) });
                 void fillTitles(this.discovery.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r));
@@ -257,6 +420,18 @@ export class ChatsPanel {
             case 'wrapped':
                 await api.commands.executeCommand('axyomeLite.showWrapped');
                 return 'done';
+            case 'saveCard':
+                return this.saveCard(m.svg, m.png);
+            case 'exportReport':
+                return this.exportReport(m.includeProjects);
+            case 'openFile':
+                return this.openFile(m.index);
+            case 'copyCardText': {
+                if (!this.lastData) { return 'ignored'; }
+                await api.env.clipboard.writeText(periodCardText(cardFigures(this.lastData)));
+                void api.window.showInformationMessage('Axyome Lite: summary copied.');
+                return 'done';
+            }
         }
     }
 }

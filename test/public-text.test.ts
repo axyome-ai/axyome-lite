@@ -40,7 +40,10 @@ describe('public text', () => {
     it('T-2 README claims match the product', () => {
         const t = read('README.md');
         expect(t).toContain('https://marketplace.visualstudio.com/items?itemName=axyome-ai.axyome-ai-xm');
-        expect(t).toMatch(/Copilot does not record tokens/i);
+        // 0.3.0: the Usage tab reads Copilot credits where Copilot recorded them, and says which chats lack them.
+        // The README itself still states no dollar figure (the check below); the tab shows GitHub's rate.
+        expect(t).toMatch(/Copilot credits/);
+        expect(t).not.toMatch(/Copilot does not record tokens/i);
         // Lite does not search chat text (that is Axyome XM) and never states a price or a cost figure.
         expect(t).not.toMatch(/Axyome Lite (searches|lets you search)/i);
         expect(t).not.toMatch(/\$\s?\d/);
@@ -57,6 +60,25 @@ describe('public text', () => {
 
     it('T-4 no internal process reference in any published file', () => {
         expect(m.scanExport(ROOT, [m.INTERNAL_REF])).toEqual([]);
+    });
+});
+
+describe('public text: dashboard (0.4.0)', () => {
+    it('T-2c the README opens on the dashboard and states what the status bar, the card and the cache hold', () => {
+        const t = read('README.md');
+        const hero = 'Your AI coding dashboard for Copilot, Claude Code and Codex: usage, credits, limits and every chat. Local only: no account, no network.';
+        expect(t.indexOf(hero)).toBeGreaterThan(-1);
+        // The first image under the title is the Home tab.
+        expect(t.match(/!\[[^\]]*\]\(([^)]+)\)/)?.[1]).toBe('docs/images/09-dashboard-home.png');
+        // Every setting of the manifest is in the Settings table, and the table names no setting the manifest lacks.
+        const pkg = JSON.parse(read('package.json')) as { contributes: { configuration: { properties: Record<string, unknown> } } };
+        const settings = t.slice(t.indexOf('## Settings'), t.indexOf('\n## ', t.indexOf('## Settings') + 5));
+        const listed = [...settings.matchAll(/^\| `(axyomeLite\.[\w.]+)`/gm)].map((m) => m[1]).sort();
+        expect(listed).toEqual(Object.keys(pkg.contributes.configuration.properties).sort());
+        // The share card's privacy promise, and the cache's: edited-file paths are said, chat text is not kept.
+        expect(t).toMatch(/never shows\s+a file path, a chat title, a project, a model or a name/);
+        expect(t).toMatch(/paths of the files your assistants edited[^.]*never chat text/);
+        expect(t).toMatch(/every 5 minutes \(every 15 with the cache off\)/);
     });
 });
 

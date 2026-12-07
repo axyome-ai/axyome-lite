@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Two esbuild bundles, dist/extension.js (VS Code) and dist/cli.js (npx). No runtime dependencies.
+ * Three esbuild bundles: dist/extension.js (VS Code), dist/cli.js (npx) and dist/usage-worker.js (the Usage tab's scan,
+ * run in a worker thread by the extension). No runtime dependencies.
  * The Chats panel page (src/webview) is bundled for the browser and its script and style are inlined into
  * dist/extension.js as two strings, so the panel loads no file.
  */
@@ -42,22 +43,33 @@ export async function buildWebview() {
     return { js, css };
 }
 
+/** Size limits in bytes: the page script and style together, and the worker. The VSIX limit (180 KB) is checked on the package. */
+export const LIMITS = { webview: 70 * 1024, worker: 65 * 1024 };
+
 export async function buildAll() {
     fs.rmSync(path.join(root, 'dist'), { recursive: true, force: true });
     const web = await buildWebview();
+    // Minified for the VSIX size limit (180 KB). The readable source is src/; there is no source map.
+    const small = { minify: true };
     await build({
         ...common,
+        ...small,
         entryPoints: [path.join(root, 'src', 'extension.ts')],
         outfile: path.join(root, 'dist', 'extension.js'),
         external: ['vscode'],
         define: { ...common.define, __CHATS_WEBVIEW_JS__: JSON.stringify(web.js), __CHATS_WEBVIEW_CSS__: JSON.stringify(web.css) },
     });
-    await build({ ...common, entryPoints: [path.join(root, 'src', 'cli.ts')], outfile: path.join(root, 'dist', 'cli.js'), banner: { js: '#!/usr/bin/env node' } });
-    for (const f of ['extension.js', 'cli.js']) {
+    await build({ ...common, ...small, entryPoints: [path.join(root, 'src', 'cli.ts')], outfile: path.join(root, 'dist', 'cli.js'), banner: { js: '#!/usr/bin/env node' } });
+    // The worker is minified (size limit 65 KB); its source is src/usage/worker.ts.
+    await build({ ...common, minify: true, entryPoints: [path.join(root, 'src', 'usage', 'worker.ts')], outfile: path.join(root, 'dist', 'usage-worker.js') });
+    for (const f of ['extension.js', 'cli.js', 'usage-worker.js']) {
         const s = fs.statSync(path.join(root, 'dist', f));
-        console.log(`dist/${f} ${s.size} bytes`);
+        console.log(`dist/${f} ${s.size} bytes${f === 'usage-worker.js' ? ` (limit ${LIMITS.worker})` : ''}`);
     }
-    console.log(`webview script ${Buffer.byteLength(web.js)} bytes, style ${Buffer.byteLength(web.css)} bytes (inlined)`);
+    const page = Buffer.byteLength(web.js) + Buffer.byteLength(web.css);
+    console.log(`webview script ${Buffer.byteLength(web.js)} bytes, style ${Buffer.byteLength(web.css)} bytes (inlined; together ${page}, limit ${LIMITS.webview})`);
+    const worker = fs.statSync(path.join(root, 'dist', 'usage-worker.js')).size;
+    if (worker > LIMITS.worker || page > LIMITS.webview) { throw new Error(`size limit exceeded: worker ${worker} / ${LIMITS.worker}, webview ${page} / ${LIMITS.webview}`); }
     return web;
 }
 

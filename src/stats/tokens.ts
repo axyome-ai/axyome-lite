@@ -1,5 +1,5 @@
 /**
- * Tokens reported by Claude Code and Codex in their own files, last 168 h.
+ * Tokens reported by Claude Code and Codex in their own files, last 168 h (the `stats` line and My AI coding year).
  *
  * Same extractors and keys as Axyome XM, so the figure can be compared with XM's AI tab:
  *   Claude Code  vendored extractTokenUsage (claude-code-parser.ts); one record per (request_id, timestamp),
@@ -7,7 +7,8 @@
  *   Codex        vendored extractTokenUsage (codex-parser.ts): per-turn values, deduplicated by usageKey;
  *                token_usage_record rows are used when a file has them, else token_count events.
  * The window is by each record's own timestamp; only files changed inside the window are opened.
- * Copilot records no tokens: its value is null, never 0.
+ * Copilot is not counted here: its tokens and credits are read per request by src/usage (the Usage tab and
+ * `axyome-lite usage`, #379). This module keeps its own value null, never 0.
  * Claude Code subagent transcripts (<session>/subagents/*.jsonl) are included: they hold real usage.
  */
 import type { SessionRef } from '../model';

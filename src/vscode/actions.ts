@@ -99,6 +99,34 @@ export async function exportChat(deps: ActionDeps, ref: SessionRef): Promise<'sa
     return 'saved';
 }
 
+/**
+ * Asks for a folder and exports each chat into it as Markdown (the Usage tab's "Export these to Markdown…").
+ * The folder is checked like a single export: never inside an assistant's own store. Existing files are not
+ * overwritten: a name already taken gets the chat's short id.
+ */
+export async function exportMany(deps: ActionDeps, refs: readonly SessionRef[]): Promise<{ result: 'saved' | 'cancelled' | 'refused'; count: number; folder?: string }> {
+    const { api } = deps;
+    const picked = await api.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: `Export ${refs.length} chats here` });
+    const folder = picked?.[0]?.fsPath;
+    if (!folder) { return { result: 'cancelled', count: 0 }; }
+    const roots = storeRoots(await deps.current());
+    const problem = exportTargetProblem(path.join(folder, 'chat.md'), roots, true);
+    if (problem) { void api.window.showErrorMessage(`Axyome Lite: ${problem}`); return { result: 'refused', count: 0, folder }; }
+    let count = 0;
+    for (const ref of refs) {
+        try {
+            const { md, title } = await renderChat(deps, ref);
+            let target = path.join(folder, safeFileName(title));
+            if (fs.existsSync(target)) { target = path.join(folder, safeFileName(`${title} ${ref.id.split(':')[1]?.slice(0, 8) ?? ''}`)); }
+            if (fs.existsSync(target) || exportTargetProblem(target, roots, false)) { continue; }
+            fs.writeFileSync(target, md, 'utf8');
+            count += 1;
+        } catch { /* one unreadable chat does not stop the others */ }
+    }
+    void api.window.showInformationMessage(`Axyome Lite: exported ${count} of ${refs.length} chats to ${folder}`);
+    return { result: 'saved', count, folder };
+}
+
 export async function copyChat(deps: ActionDeps, ref: SessionRef): Promise<void> {
     const { md } = await renderChat(deps, ref);
     await deps.api.env.clipboard.writeText(md);

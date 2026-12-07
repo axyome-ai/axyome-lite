@@ -1,8 +1,8 @@
 {
   "name": "axyome-lite",
-  "displayName": "Axyome Lite — Copilot, Claude Code & Codex Chat History & Export",
-  "description": "Find where Copilot, Claude Code and Codex keep your chats, open any chat, export it to Markdown, and see your chats and tokens at a glance. Local only, no account, open source.",
-  "version": "0.2.1",
+  "displayName": "Axyome Lite — Claude Code Usage, Copilot Usage & Codex Usage Dashboard + Chat History",
+  "description": "Your AI coding dashboard for Copilot, Claude Code and Codex: prompts, tokens per model, Copilot credits, Codex limits, an activity heatmap and the files your AI edited, in a status bar and a dashboard. Find, open and export every chat to Markdown. Local only, no account, open source.",
+  "version": "0.4.0",
   "publisher": "axyome-ai",
   "license": "MIT",
   "icon": "resources/icon-128.png",
@@ -34,6 +34,14 @@
     "markdown export",
     "claude code usage",
     "token usage",
+    "ai usage dashboard",
+    "status bar",
+    "usage report",
+    "claude code dashboard",
+    "ai coding dashboard",
+    "codex usage",
+    "copilot usage",
+    "copilot credits",
     "claude code sessions",
     "copilot",
     "claude code",
@@ -51,12 +59,15 @@
   "files": [
     "dist/extension.js",
     "dist/cli.js",
+    "dist/usage-worker.js",
     "resources/icon-128.png",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "views": {
       "explorer": [
@@ -104,6 +115,12 @@
         "title": "My chats",
         "category": "Axyome Lite",
         "icon": "$(graph)"
+      },
+      {
+        "command": "axyomeLite.openDashboard",
+        "title": "Open dashboard",
+        "category": "Axyome Lite",
+        "icon": "$(dashboard)"
       },
       {
         "command": "axyomeLite.refresh",
@@ -226,9 +243,41 @@
         "axyomeLite.dashboard.days": {
           "type": "number",
           "default": 30,
-          "minimum": 7,
-          "maximum": 90,
-          "description": "Days first shown in the chats-per-day chart of the Stats tab (7, 30 or 90). The token chart always covers the last 7 days."
+          "enum": [
+            0,
+            7,
+            30,
+            90,
+            -1
+          ],
+          "enumDescriptions": [
+            "Today",
+            "Last 7 days",
+            "Last 30 days",
+            "Last 90 days",
+            "All time"
+          ],
+          "description": "Period first shown in the dashboard: 0 today, 7, 30 or 90 days, -1 all time."
+        },
+        "axyomeLite.usage.cache": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keep a small summary of each chat file (counts only, no chat text) in the extension's storage, so the Usage tab opens without reading every chat again. Off: every open reads all chats and nothing is written."
+        },
+        "axyomeLite.statusBar": {
+          "type": "string",
+          "enum": [
+            "today",
+            "codex",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Today's prompts and tokens, for example \"💬 42 · 1.2 M tok\".",
+            "The Codex limit window closest to its limit, for example \"Codex 37 % (5-hour)\"; today's figures when no Codex limit is recorded.",
+            "No status bar item: nothing is read in the background."
+          ],
+          "default": "today",
+          "description": "What the Axyome Lite item in the status bar shows. A click opens the dashboard. It reads the chat files every 5 minutes (every 15 with axyomeLite.usage.cache off)."
         },
         "axyomeLite.openChatIn": {
           "type": "string",
