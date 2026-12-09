@@ -57,7 +57,16 @@ export interface PanelDeps {
     /** Size of the usage cache file, for the "cache 3.1 MB" line. */
     cacheBytes?: () => number | null;
     now?: () => number;
+    /** Lite's own version, shown in the page's footer (VR-1). */
+    version?: string;
+    /** Whether Axyome XM is installed: its links then say "Open Axyome XM" (F-3). */
+    xmInstalled?: () => boolean;
 }
+
+/** UX-3: the first-run welcome is shown on the first page built, then never again (one boolean in globalState). */
+export const WELCOME_KEY = 'axyomeLite.welcomeShown';
+/** VR-2 (#382): a page asking for figures from a scan older than this gets a new (warm) scan. */
+export const RESCAN_AFTER_MS = 60_000;
 
 export interface UsageSource {
     summaries(refs: readonly UsageRef[], onProgress?: (p: ScanProgress, partial: FileSummary[]) => void): Promise<UsageScan>;
@@ -65,6 +74,8 @@ export interface UsageSource {
     abort(): void;
     /** When the running scan started; optional so test doubles may leave it out. */
     readonly startedAt?: number;
+    /** Every completed scan, whoever started it (the status bar's every few minutes): an open page follows them. */
+    onDidScan?(listener: (scan: UsageScan) => void): { dispose(): void };
 }
 
 /** How often a first scan posts partial figures to the page. */
@@ -151,13 +162,43 @@ export class ChatsPanel {
     private lastData: UsageData | undefined;
     private lastTopFilePaths: string[] = [];
 
+    /** The page's last figures request, so a scan started elsewhere is posted with the same filters (#382). */
+    private lastUsageAsk: { period: Period; assistants?: UsageView['assistants']; project?: string } | undefined;
+    /** True while this page's own scan runs: its result is posted by the request itself. */
+    private ownScan = false;
+    /** When this page last received figures (its clock), for RESCAN_AFTER_MS. */
+    private usageAt = 0;
+
     constructor(private readonly host: ChatsHost, private readonly deps: PanelDeps, private discovery: Discovery) {
         this.bootDiscovery = discovery;
+        const follow = deps.usage?.onDidScan?.((scan) => this.scanDone(scan));
         host.onDidDispose(() => {
             this.disposed = true;
+            follow?.dispose();
             this.deps.usage?.abort();
             if (ChatsPanel.current === this) { ChatsPanel.current = undefined; }
         });
+    }
+
+    /** A scan someone else started (the status bar's): the page shows its figures with its own filters. */
+    private scanDone(scan: UsageScan): void {
+        if (this.disposed || this.ownScan || scan.aborted) { return; }
+        this.usageScan = scan;
+        this.usageAt = this.deps.now?.() ?? Date.now();
+        const ask = this.lastUsageAsk;
+        if (ask) { this.post({ type: 'usage', usage: this.usageView(scan.files, ask.period, ask.assistants, scan, ask.project, true), partial: false }); }
+    }
+
+    /**
+     * A fresh listing from a usage scan (#382), every few minutes: new rows, sizes and dates; titles are read only for
+     * chats the page has not seen, and the figures come with the scan itself.
+     */
+    listingChanged(d: Discovery): void {
+        const known = new Set(this.discovery.sessions.map((x) => x.id));
+        this.discovery = d;
+        this.post({ type: 'sessions', sessions: sessionRows(d.sessions) });
+        const fresh = d.sessions.filter((x) => !known.has(x.id));
+        if (fresh.length) { void fillTitles(fresh, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r)); }
     }
 
     /** Builds the page in a resolved view (DashboardViewProvider), on the show asked for before, else on Home. */
@@ -171,8 +212,17 @@ export class ChatsPanel {
         if (asked && !asked.openId) { p.pendingShow = asked; }
         const s = readSettings(deps.actions.api);
         host.webview.onDidReceiveMessage((m: unknown) => { void p.handle(m); });
+        // UX-3: the welcome shows on the first page ever built; the flag is set now, so it is shown once.
+        const state = deps.actions.globalState;
+        const welcome = state.get<boolean>(WELCOME_KEY) !== true;
+        if (welcome) { void state.update(WELCOME_KEY, true); }
         host.webview.html = renderChatsShell(
-            { tab: asked?.tab ?? 'home', sessions: sessionRows(d.sessions), days: s.days, redact: s.redact, openId: asked?.openId },
+            {
+                tab: asked?.tab ?? 'home', sessions: sessionRows(d.sessions), days: s.days, redact: s.redact, openId: asked?.openId,
+                ...(deps.version ? { version: deps.version } : {}),
+                xmInstalled: deps.xmInstalled?.() === true,
+                welcome,
+            },
             randomBytes(16).toString('base64'),
         );
         return p;
@@ -418,21 +468,31 @@ export class ChatsPanel {
                 if (!svc) { return 'ignored'; }
                 if (m.rebuild) { this.usageScan = undefined; svc.rebuild(); }
                 const project = m.project;
-                if (!this.usageScan) {
+                this.lastUsageAsk = { period: m.period, assistants: m.assistants, project };
+                // #382: figures older than a minute are read again (a warm scan reads only what changed).
+                const stale = this.usageScan !== undefined && (this.deps.now?.() ?? Date.now()) - this.usageAt > RESCAN_AFTER_MS;
+                if (!this.usageScan || stale) {
+                    this.ownScan = true;
                     let last = 0;
                     const joined = Date.now();
-                    const scan = await svc.summaries(usageRefs(this.discovery), (p, partial) => {
-                        // A scan this panel joined (the status bar's) started before `joined`.
-                        const elapsedMs = Date.now() - (svc.startedAt ?? joined);
-                        this.post({ type: 'usageProgress', done: p.done, total: p.total, fromCache: p.fromCache, elapsedMs });
-                        const t = Date.now();
-                        if (t - last >= PARTIAL_EVERY_MS && p.done < p.total) {
-                            last = t;
-                            this.post({ type: 'usage', usage: this.usageView(partial, m.period, m.assistants, { savedAt: t }, project), partial: true });
-                        }
-                    });
+                    let scan: UsageScan;
+                    try {
+                        scan = await svc.summaries(usageRefs(this.discovery), (p, partial) => {
+                            // A scan this panel joined (the status bar's) started before `joined`.
+                            const elapsedMs = Date.now() - (svc.startedAt ?? joined);
+                            this.post({ type: 'usageProgress', done: p.done, total: p.total, fromCache: p.fromCache, elapsedMs });
+                            const t = Date.now();
+                            if (t - last >= PARTIAL_EVERY_MS && p.done < p.total) {
+                                last = t;
+                                this.post({ type: 'usage', usage: this.usageView(partial, m.period, m.assistants, { savedAt: t }, project), partial: true });
+                            }
+                        });
+                    } finally {
+                        this.ownScan = false;
+                    }
                     if (this.disposed) { return 'done'; }
                     this.usageScan = scan.aborted ? undefined : scan;
+                    this.usageAt = this.deps.now?.() ?? Date.now();
                     this.post({ type: 'usage', usage: this.usageView(scan.files, m.period, m.assistants, scan, project, true), partial: false });
                     return 'done';
                 }
@@ -476,6 +536,9 @@ export class ChatsPanel {
             }
             case 'xm':
                 await xmHandoff(api);
+                return 'done';
+            case 'welcomeDone':
+                await this.deps.actions.globalState.update(WELCOME_KEY, true);
                 return 'done';
             case 'wrapped':
                 await api.commands.executeCommand('axyomeLite.showWrapped');

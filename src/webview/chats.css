@@ -197,6 +197,16 @@ hr { border: 0; border-top: 1px solid var(--vscode-widget-border, var(--vscode-p
     .lite-progress.indeterminate .fill { animation: none; width: 100%; opacity: .45; }
 }
 
+/* UX-1: the wide layout shows the wide heatmap and the whole year only. */
+.chart svg.heatmap-tall, .chart svg.calendar-recent, .cal-toggle { display: none; }
+/* VR-1: the footer under every tab. */
+.lite-footer { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 10px 16px 14px; font-size: .85em; opacity: .8; border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); }
+/* UX-3: the first-run welcome card on Home. */
+.welcome { border-color: var(--vscode-focusBorder, transparent); margin-bottom: 12px; }
+/* F-1, F-2: the one line per place that leads to Axyome XM, and the Where tab's comparison. */
+.xm-line { margin: 10px 0 0; font-size: .9em; }
+.lite-xm .lite-xm-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+
 /* SV-4: the narrow layout. In Lite's sidebar the page's viewport is the sidebar (often 260-500 px wide); a view dragged
    to the bottom panel or made wider keeps the layout above. The 700 px rules above still apply (one column, reader
    with its Back button). */
@@ -214,6 +224,15 @@ hr { border: 0; border-top: 1px solid var(--vscode-widget-border, var(--vscode-p
     .heroes { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
     .hero-value { font-size: 1.5em; }
     .chart, .calendar-wrap { overflow-x: auto; }
-    .chart svg.heatmap, .chart svg.calendar, .calendar-wrap svg.calendar { min-width: 400px; }
+    .chart svg.heatmap-wide { display: none; }
+    .chart svg.heatmap-tall { display: block; width: 180px; max-width: 100%; }
+    .chart svg.calendar-full { display: none; }
+    .chart svg.calendar-recent { display: block; }
+    .cal-toggle { display: inline; }
+    .calendar-wrap svg.calendar-full { min-width: 400px; }
     .subtabs { flex-wrap: wrap; }
+    .lite-footer { padding: 8px 10px 12px; }
 }
+/* UX-1: the narrow block above shows the recent calendar; "Show the whole year" swaps them (any width). */
+.chart .calendar-wrap.show-full svg.calendar-full { display: block; }
+.chart .calendar-wrap.show-full svg.calendar-recent { display: none; }

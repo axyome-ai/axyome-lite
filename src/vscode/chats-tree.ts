@@ -37,6 +37,17 @@ export class ChatsTreeProvider implements vscodeTypes.TreeDataProvider<ChatNode>
         this.emitter.fire();
     }
 
+    /**
+     * A listing from a usage scan (every few minutes): new rows, sizes and dates, but the titles already read are
+     * kept, so the next title pass reads only the chats that are new.
+     */
+    updateSessions(sessions: readonly SessionRef[]): void {
+        this.sessions = [...sessions].sort((a, b) => b.mtimeMs - a.mtimeMs);
+        const ids = new Set(sessions.map((s) => s.id));
+        for (const id of [...this.peeks.keys()]) { if (!ids.has(id)) { this.peeks.delete(id); } }
+        this.emitter.fire();
+    }
+
     getSessions(): readonly SessionRef[] {
         return this.sessions;
     }

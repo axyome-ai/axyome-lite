@@ -7,7 +7,9 @@ import { COMMANDS, activate } from '../src/extension';
 import { ASSISTANT_LABEL, type SessionRef } from '../src/model';
 import { ChatsTreeProvider, type ChatNode } from '../src/vscode/chats-tree';
 import { ConversationDocumentProvider } from '../src/vscode/preview';
-import { maybeShowXmHint, xmHandoff } from '../src/vscode/xm-handoff';
+import * as xmHandoffModule from '../src/vscode/xm-handoff';
+import { xmHandoff } from '../src/vscode/xm-handoff';
+import { exportChat } from '../src/vscode/actions';
 import { handleWrappedMessage, showWrappedPanel } from '../src/vscode/wrapped-panel';
 import { createMemento, createVscodeMock } from './__mocks__/vscode';
 import { discoverAll } from '../src/locate';
@@ -124,14 +126,23 @@ describe('extension', () => {
         expect(m.calls.some((x) => x.name === 'env.openExternal')).toBe(false);
     });
 
-    it('X-6 without XM: opens the listing; the hint shows once only', async () => {
+    it('X-6 without XM: a click opens the listing', async () => {
         const m = createVscodeMock({ xmInstalled: false });
         expect(await xmHandoff(asApi(m))).toBe('listing');
         expect(m.calls.find((x) => x.name === 'env.openExternal')?.args[0]).toContain('itemName=axyome-ai.axyome-ai-xm');
-        const state = createMemento();
-        expect(await maybeShowXmHint(asApi(m), state as unknown as vscodeTypes.Memento)).toBe(true);
-        expect(await maybeShowXmHint(asApi(m), state as unknown as vscodeTypes.Memento)).toBe(false);
-        expect(m.calls.filter((x) => x.name === 'window.showInformationMessage')).toHaveLength(1);
+    });
+
+    it('NX-T12 exportChat (F-4): the first export, XM not installed, shows only "exported", never a word about XM', async () => {
+        const h = makeTmpHome();
+        const out = tmpDir('lite-out-');
+        const m = createVscodeMock({ xmInstalled: false, saveTarget: path.join(out, 'chat.md') });
+        const ref: SessionRef = { assistant: 'claude', id: 'claude:x', file: h.files.claude1, size: fs.statSync(h.files.claude1).size, mtimeMs: 1 };
+        const deps = { api: m as unknown as typeof vscodeTypes, docs: new ConversationDocumentProvider(), globalState: createMemento() as unknown as vscodeTypes.Memento, current: async () => ({ roots: [], sessions: [ref], editorDirs: [], claudeSubagents: [] }) };
+        expect(await exportChat(deps, ref)).toBe('saved');
+        const infos = m.calls.filter((x) => x.name === 'window.showInformationMessage').map((x) => String(x.args[0]));
+        expect(infos).toEqual(['Axyome Lite: exported to chat.md']);
+        expect(infos.join(' ')).not.toMatch(/Axyome XM/);
+        expect('maybeShowXmHint' in xmHandoffModule).toBe(false);
     });
 
     it('X-7 (#348) the Stats tab names the largest chats by title, as the Chats view does', async () => {

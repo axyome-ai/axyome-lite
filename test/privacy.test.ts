@@ -25,10 +25,10 @@ describe('privacy', () => {
             expect(text).not.toMatch(/require\("(?:node:)?(?:http|https|http2|net|tls|dns|dgram|undici)"\)/);
             expect(text).not.toMatch(/\bfetch\(/);
         }
-        // The usage worker needs only these Node modules.
+        // The usage worker needs only these Node modules (os: since 0.4.2 it lists the chats itself, from the home folder).
         const worker = fs.readFileSync(path.join(ROOT, 'dist', 'usage-worker.js'), 'utf8');
         const mods = [...new Set([...worker.matchAll(/require\("(?:node:)?([a-z_]+)"\)/g)].map((m) => m[1]))].sort();
-        expect(mods).toEqual(['crypto', 'fs', 'path', 'worker_threads']);
+        expect(mods).toEqual(['crypto', 'fs', 'os', 'path', 'worker_threads']);
         // The Chats panel page is inlined into extension.js, so the scan above covers it too.
         const ext = fs.readFileSync(path.join(ROOT, 'dist', 'extension.js'), 'utf8');
         expect(ext).toContain('acquireVsCodeApi');

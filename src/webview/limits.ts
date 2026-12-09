@@ -5,6 +5,7 @@
 import type { UsageView, WebviewMessage } from '../vscode/chats-protocol';
 import { renderBars } from './charts';
 import { el } from './md-dom';
+import { XM_LINES, xmLine } from './xm';
 import { credits, renderCodexLimits, renderRetention } from './usage';
 
 /** DW-7: one bar per day of this month with credits. */
@@ -20,7 +21,7 @@ export function renderCreditsMonth(doc: Document, days: UsageView['creditsMonth'
     return f;
 }
 
-export function renderLimits(doc: Document, v: UsageView, post: (m: WebviewMessage) => void, now: number): HTMLElement {
+export function renderLimits(doc: Document, v: UsageView, post: (m: WebviewMessage) => void, now: number, xmInstalled = false): HTMLElement {
     const root = el(doc, 'div', 'limits');
     root.appendChild(renderCreditsMonth(doc, v.creditsMonth));
     if (v.codexLimits) { root.appendChild(renderCodexLimits(doc, v.codexLimits, now)); } else {
@@ -32,6 +33,8 @@ export function renderLimits(doc: Document, v: UsageView, post: (m: WebviewMessa
     if (v.retention) {
         const r = renderRetention(doc, v.retention, post);
         if (r) { root.appendChild(r); } else { root.appendChild(el(doc, 'p', 'note', `Claude Code keeps chats for ${v.retention.days} days; none is due in the next 7 days.`)); }
+        // F-1: where Claude Code's retention shows, the one way to keep a record of every session.
+        root.appendChild(xmLine(doc, XM_LINES.retention, xmInstalled, post));
     }
     return root;
 }

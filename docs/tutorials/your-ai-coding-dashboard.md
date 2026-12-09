@@ -68,7 +68,8 @@ your prompts, active days, streak and tokens per assistant.
 ![The share card](../images/12-share-card.png)
 
 The card holds counts only: never a file path, a chat title, a project, a model or a name. Click **Save image…** to
-save it as a PNG or an SVG, or **Copy text** for three lines to paste in a post.
+save it as a PNG or an SVG, **Copy image** to paste the picture straight into a post, or **Copy text** for three lines
+to paste in a post.
 
 ## 7. Export a report
 

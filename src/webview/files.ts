@@ -5,12 +5,14 @@
  */
 import type { UsageView, WebviewMessage } from '../vscode/chats-protocol';
 import { el } from './md-dom';
+import { XM_LINES, xmLine } from './xm';
 
-export function renderFilesTouched(doc: Document, files: UsageView['topFiles'], post: (m: WebviewMessage) => void): HTMLElement {
+export function renderFilesTouched(doc: Document, files: UsageView['topFiles'], post: (m: WebviewMessage) => void, xmInstalled = false): HTMLElement {
     const c = el(doc, 'section', 'card files-touched');
     c.appendChild(el(doc, 'h3', undefined, 'Files touched by AI'));
     if (!files.length) {
         c.appendChild(el(doc, 'p', 'note', 'No file edit recorded in this period.'));
+        c.appendChild(xmLine(doc, XM_LINES.files, xmInstalled, post));
         return c;
     }
     const t = el(doc, 'table', 'usage-table');
@@ -42,5 +44,6 @@ export function renderFilesTouched(doc: Document, files: UsageView['topFiles'], 
     t.appendChild(body);
     c.appendChild(t);
     c.appendChild(el(doc, 'p', 'note', 'Edits recorded in the chat files: Claude Code Edit, Write, MultiEdit and NotebookEdit calls; Codex patches; Copilot edit groups (one per request and file). Counts only; no file content is read.'));
+    c.appendChild(xmLine(doc, XM_LINES.files, xmInstalled, post));
     return c;
 }

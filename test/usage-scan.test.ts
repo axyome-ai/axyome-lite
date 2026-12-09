@@ -56,7 +56,7 @@ describe('UsageService with a real worker', () => {
     beforeAll(async () => {
         // The same entry and options as scripts/build.mjs, written to a temporary folder (other tests rebuild dist/).
         worker = path.join(tmpDir('lite-worker-'), 'usage-worker.js');
-        await build({ entryPoints: [path.join(ROOT, 'src', 'usage', 'worker.ts')], outfile: worker, bundle: true, platform: 'node', format: 'cjs', target: 'node18', minify: true, logLevel: 'warning' });
+        await build({ entryPoints: [path.join(ROOT, 'src', 'usage', 'worker-main.ts')], outfile: worker, bundle: true, platform: 'node', format: 'cjs', target: 'node18', minify: true, logLevel: 'warning' });
     }, 60_000);
 
     it('SC-4 the worker gives the same summaries as SC-1, and the cache then serves them', async () => {

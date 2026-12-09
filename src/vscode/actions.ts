@@ -11,7 +11,6 @@ import { exportTargetProblem } from '../locate/safe-path';
 import { readConversation } from '../read';
 import { renderConversationMarkdown } from '../render/markdown';
 import type { ConversationDocumentProvider } from './preview';
-import { maybeShowXmHint } from './xm-handoff';
 
 export type OpenChatIn = 'panel' | 'preview';
 
@@ -106,7 +105,7 @@ export async function exportChat(deps: ActionDeps, ref: SessionRef): Promise<'sa
     if (problem) { void api.window.showErrorMessage(`Axyome Lite: ${problem}`); return 'refused'; }
     fs.writeFileSync(target.fsPath, md, 'utf8');
     void api.window.showInformationMessage(`Axyome Lite: exported to ${path.basename(target.fsPath)}`);
-    await maybeShowXmHint(api, deps.globalState);
+    // No word about Axyome XM here: Lite never shows a notification about XM (rule F-4).
     return 'saved';
 }
 

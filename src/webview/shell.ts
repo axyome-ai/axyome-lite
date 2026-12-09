@@ -42,6 +42,33 @@ export interface ShellOptions {
     onSub?(sub: AiSub): void;
     onFilters(f: Filters): void;
     onRefresh(): void;
+    /** Lite's version for the footer and the name's tooltip (VR-1); absent from an older host. */
+    version?: string;
+    /** Opens a public link (the footer's); the host opens http(s) links only. */
+    onLink?(url: string): void;
+}
+
+/** VR-1: the footer's public links (the open-source repository). */
+export const FOOTER_LINKS: readonly (readonly [string, string])[] = [
+    ["What's new", 'https://github.com/axyome-ai/axyome-lite/blob/main/CHANGELOG.md'],
+    ['★ GitHub', 'https://github.com/axyome-ai/axyome-lite'],
+    ['Report a problem', 'https://github.com/axyome-ai/axyome-lite/issues/new/choose'],
+];
+
+/** "Axyome Lite 0.4.2 · What's new · ★ GitHub · Report a problem", under every tab. */
+function footer(doc: Document, version: string | undefined, onLink: ((url: string) => void) | undefined): HTMLElement {
+    const f = el(doc, 'footer', 'lite-footer');
+    f.appendChild(el(doc, 'span', 'footer-version', version ? `Axyome Lite ${version}` : 'Axyome Lite'));
+    for (const [label, url] of FOOTER_LINKS) {
+        f.appendChild(el(doc, 'span', 'footer-sep', '·'));
+        const b = el(doc, 'button', 'link-button footer-link', label);
+        b.type = 'button';
+        b.title = url;
+        b.dataset.url = url;
+        b.addEventListener('click', () => onLink?.(url));
+        f.appendChild(b);
+    }
+    return f;
 }
 
 /** A role="tablist" whose buttons move with arrow keys; `pick` is called with the chosen id. */
@@ -88,7 +115,9 @@ export function renderShell(doc: Document, opts: ShellOptions): Shell {
     const filters: Filters = { ...opts.filters };
     const root = el(doc, 'div', 'shell');
     const header = el(doc, 'header', 'hdr');
-    header.appendChild(el(doc, 'span', 'hdr-name', 'Axyome Lite'));
+    const name = el(doc, 'span', 'hdr-name', 'Axyome Lite');
+    if (opts.version) { name.title = `Axyome Lite ${opts.version}`; }
+    header.appendChild(name);
     const controls = el(doc, 'div', 'hdr-controls');
     const changed = (): void => opts.onFilters({ ...filters });
     controls.appendChild(select(doc, 'Period', USAGE_PERIODS.map((p) => [String(p), PERIOD_LABEL[String(p)]]), String(filters.period), (v) => {
@@ -126,6 +155,7 @@ export function renderShell(doc: Document, opts: ShellOptions): Shell {
         panes.set(t, p);
         root.appendChild(p);
     }
+    root.appendChild(footer(doc, opts.version, opts.onLink));
     const subs = tabBar(doc, AI_SUBS, (s) => AI_SUB_LABEL[s], 'subtabs', 'AI', (s) => { showSub(s); opts.onSub?.(s); });
     const ai = panes.get('ai') as HTMLElement;
     ai.appendChild(subs.el);

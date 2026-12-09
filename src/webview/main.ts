@@ -18,6 +18,8 @@ import type { ProgressState } from '../render/progress-text';
 import { createReader } from './reader';
 import { ALL, AI_SUBS, migrateSavedTab, renderShell, type AiSub, type Filters } from './shell';
 import { renderActivity, renderModels, renderProjects, renderTiles, renderTokensByAssistant, renderTools, renderTopChats } from './usage';
+import { renderLiteAndXm, XM_LINES, xmLine } from './xm';
+import { ASSISTANTS, type Assistant } from '../model';
 
 export interface VsApi {
     postMessage(m: WebviewMessage): void;
@@ -25,7 +27,13 @@ export interface VsApi {
     setState(s: unknown): void;
 }
 
-export interface SavedState { tab?: string; sub?: AiSub; filter?: Filter; openId?: string; filters?: Filters }
+export interface SavedState { tab?: string; sub?: AiSub; filter?: Filter; openId?: string; filters?: Filters; welcomeDismissed?: boolean }
+
+/** A local date as YYYY-MM-DD (the calendar's "today"). */
+export function localDate(ms: number): string {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 export interface App {
     handle(m: HostMessage): void;
@@ -44,7 +52,9 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
     const state: SavedState = {
         tab: saved.tab, sub: AI_SUBS.includes(saved.sub as AiSub) ? saved.sub : 'overview', filter: saved.filter ?? NO_FILTER, openId: saved.openId,
         filters: saved.filters ?? { period: periodOfSetting(boot.days), assistant: 'all', project: ALL },
+        welcomeDismissed: saved.welcomeDismissed === true,
     };
+    const xm = boot.xmInstalled === true;
     const save = (): void => vscode.setState(state);
     const post = (m: WebviewMessage): void => vscode.postMessage(m);
 
@@ -56,6 +66,8 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
         onSub: (s) => { state.sub = s; save(); },
         onFilters: (f) => { state.filters = f; save(); requestUsage(); },
         onRefresh: () => post({ command: 'refresh' }),
+        version: boot.version,
+        onLink: (url) => post({ command: 'openLink', url }),
     });
     app.appendChild(shell.el);
     const pane = (t: Tab): HTMLElement => shell.panes.get(t) as HTMLElement;
@@ -82,6 +94,14 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
     const chatsPane = pane('chats');
     const reader = createReader(doc, post, () => { chatsPane.classList.remove('reading'); state.openId = undefined; save(); });
     const sizes = new Map(boot.sessions.map((r) => [r.id, r.size]));
+    // UX-3: the chats found per assistant, for the first-run welcome (kept current with the listing).
+    let found: Record<Assistant, number> = countFound(boot.sessions);
+    function countFound(rows: readonly { assistant: Assistant }[]): Record<Assistant, number> {
+        const c = Object.fromEntries(ASSISTANTS.map((a) => [a, 0])) as Record<Assistant, number>;
+        for (const r of rows) { c[r.assistant] += 1; }
+        return c;
+    }
+    const welcomeDone = (): void => { state.welcomeDismissed = true; save(); post({ command: 'welcomeDone' }); };
     const open = (id: string): void => {
         list.select(id);
         reader.loading(id, sizes.get(id));
@@ -119,21 +139,22 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
     function renderView(v: UsageView, partial: boolean): void {
         const t = now();
         for (const b of paneBars()) { b.remove(); }
-        fill(pane('home'), renderHome(doc, v, post, t));
+        const welcome = boot.welcome === true && !state.welcomeDismissed ? found : undefined;
+        fill(pane('home'), renderHome(doc, v, post, t, { partial, welcome, onWelcomeDone: welcomeDone, xmInstalled: xm }));
         const activityHead = el(doc, 'div', 'activity');
         activityHead.appendChild(renderActivity(doc, v.perDay));
         activityHead.appendChild(renderHeatmap(doc, v.heatmap));
-        activityHead.appendChild(renderCalendar(doc, v.calendar, v.streak));
+        activityHead.appendChild(renderCalendar(doc, v.calendar, v.streak, localDate(t)));
         fill(pane('activity'), activityHead);
         const cov = v.coverage.length ? el(doc, 'ul', 'coverage') : undefined;
         for (const line of v.coverage) { cov?.appendChild(el(doc, 'li', undefined, line)); }
-        fill(sub('overview'), renderTiles(doc, v), cov, renderTokensByAssistant(doc, v.byAssistant), stats.el);
+        fill(sub('overview'), renderTiles(doc, v), cov, renderTokensByAssistant(doc, v.byAssistant), stats.el, xmLine(doc, XM_LINES.ai, xm, post));
         fill(sub('models'), renderModels(doc, v.models));
         fill(sub('tools'), renderTools(doc, v.tools));
         fill(sub('top'), renderTopChats(doc, v, post));
-        fill(sub('files'), renderFilesTouched(doc, v.topFiles, post));
+        fill(sub('files'), renderFilesTouched(doc, v.topFiles, post, xm));
         fill(pane('projects'), renderProjects(doc, v.projects, post, v.projectSpark));
-        fill(pane('limits'), renderLimits(doc, v, post, t));
+        fill(pane('limits'), renderLimits(doc, v, post, t, xm));
         shell.setProjects(v.projectNames ?? []);
         if (partial) {
             for (const x of USAGE_TABS) { pane(x).insertBefore(renderProgress(doc, scan, { slim: true }), pane(x).firstChild); }
@@ -191,8 +212,12 @@ export function start(doc: Document, win: Pick<Window, 'addEventListener'>, vsco
             case 'chat': if (m.id === state.openId) { reader.render(m); } break;
             case 'chatError': if (m.id === state.openId) { reader.error(m.id, m.message); } break;
             case 'stats': stats.render(m.stats); break;
-            case 'where': wherePane.textContent = ''; wherePane.appendChild(renderBlocks(doc, parseMarkdown(m.markdown))); break;
-            case 'sessions': for (const r of m.sessions) { sizes.set(r.id, r.size); } list.setSessions(m.sessions); break;
+            case 'where':
+                wherePane.textContent = '';
+                wherePane.appendChild(renderBlocks(doc, parseMarkdown(m.markdown)));
+                wherePane.appendChild(renderLiteAndXm(doc, xm, post)); // F-2
+                break;
+            case 'sessions': for (const r of m.sessions) { sizes.set(r.id, r.size); } found = countFound(m.sessions); list.setSessions(m.sessions); break;
             case 'busy':
                 // PB-7: listing usually takes under a second (measured 0.6 s on 1,231 chats), so the bar shows only
                 // when it takes longer than BUSY_DELAY_MS (slow or network disks).

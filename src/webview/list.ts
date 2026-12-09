@@ -178,7 +178,15 @@ export function createList(doc: Document, rows0: SessionRow[], filter0: Filter, 
     render();
     return {
         el: root,
-        setSessions(r: SessionRow[]): void { rows = r.slice(); render(); },
+        setSessions(r: SessionRow[]): void {
+            // A fresh listing keeps the titles and folder names already filled in for the same chats.
+            const known = new Map(rows.map((x) => [x.id, x]));
+            rows = r.map((x) => {
+                const old = known.get(x.id);
+                return old && (!x.title || !x.project) ? { ...x, title: x.title ?? old.title, project: x.project ?? old.project } : x;
+            });
+            render();
+        },
         onTitles(titles: Record<string, string>, projects: Record<string, string> = {}, done?: number, total?: number): void {
             if (done !== undefined && total !== undefined) {
                 titlesBar.hidden = !(total > 0 && done < total);

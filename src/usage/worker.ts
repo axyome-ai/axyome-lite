@@ -1,13 +1,15 @@
 /**
  * The usage scan off the extension host thread.
  *
- * Worker side: dist/usage-worker.js runs scanUsage over the refs it is given and posts progress, each summary it reads
- * and finally every summary. Host side: UsageService loads the cache, runs one worker at a time, can abort it, and
+ * Worker side: dist/usage-worker.js lists the chats itself when it is given the listing options (so a scan always sees
+ * the chats and turns written since VS Code started, and the blocking listing stays off the extension host), runs
+ * scanUsage over those refs and posts the listing, progress, each summary it reads and finally every summary. Host side: UsageService loads the cache, runs one worker at a time, can abort it, and
  * saves the cache. Without a worker file (tests from source) or when the worker fails, the scan runs in process.
  */
-import { isMainThread, parentPort, Worker, workerData } from 'worker_threads';
+import { Worker } from 'worker_threads';
 import { deleteUsageCache, emptyCache, loadUsageCache, saveUsageCache, type CacheFs, type Loaded } from './cache';
-import { scanUsage, type ScanProgress } from './scan';
+import { discoverAll, type Discovery, type DiscoverOptions } from '../locate';
+import { scanUsage, usageRefs, type ScanProgress } from './scan';
 import type { FileSummary, UsageRef } from './summary';
 
 export const WORKER_KIND = 'axyome-lite-usage';
@@ -16,8 +18,12 @@ export const WORKER_KIND = 'axyome-lite-usage';
  * `quiet`: no per-file posts (the status bar's scans, LD-7). Progress is posted in every mode, at most every
  * `PROGRESS_EVERY_MS` plus the last one, so a dashboard that joins a quiet scan can show it (PB-3).
  */
-export type WorkerIn = { kind: typeof WORKER_KIND; refs: UsageRef[]; cached: Record<string, FileSummary>; quiet?: boolean };
+/** The listing options, as plain data so they cross the thread boundary. */
+export type DiscoverInput = Pick<DiscoverOptions, 'extraVsCodeUserDirs' | 'codexHomeSetting' | 'home' | 'platform' | 'env'>;
+/** `discover`: list the chats first and scan that listing (`refs` is then ignored). */
+export type WorkerIn = { kind: typeof WORKER_KIND; refs: UsageRef[]; discover?: DiscoverInput; cached: Record<string, FileSummary>; quiet?: boolean };
 export type WorkerOut =
+    | { type: 'listing'; discovery: Discovery }
     | { type: 'progress'; progress: ScanProgress }
     | { type: 'summary'; summary: FileSummary }
     | { type: 'done'; files: Record<string, FileSummary>; read: number; fromCache: number; aborted: boolean };
@@ -29,7 +35,13 @@ export async function runWorker(input: WorkerIn, post: (m: WorkerOut) => void, o
     let aborted = false;
     onAbort(() => { aborted = true; });
     let last = -Infinity;
-    const res = await scanUsage(input.refs, input.cached, {
+    let refs = input.refs;
+    if (input.discover) {
+        const discovery = await discoverAll(input.discover);
+        post({ type: 'listing', discovery });
+        refs = usageRefs(discovery);
+    }
+    const res = await scanUsage(refs, input.cached, {
         signal: { get aborted() { return aborted; } },
         onProgress: (progress: ScanProgress) => {
             const t = now();
@@ -40,10 +52,7 @@ export async function runWorker(input: WorkerIn, post: (m: WorkerOut) => void, o
     post({ type: 'done', ...res });
 }
 
-if (!isMainThread && parentPort && (workerData as WorkerIn | undefined)?.kind === WORKER_KIND) {
-    const port = parentPort;
-    void runWorker(workerData as WorkerIn, (m) => port.postMessage(m), (fn) => port.on('message', (m: unknown) => { if ((m as { type?: string })?.type === 'abort') { fn(); } }));
-}
+// The thread's own start-up is in worker-main.ts (the bundle's entry), so this module's host side stays out of it.
 
 export interface UsageScan {
     files: FileSummary[];
@@ -67,6 +76,10 @@ export interface UsageServiceOptions {
     now?: () => number;
     fs?: CacheFs;
     createWorker?: (file: string, data: WorkerIn) => Worker;
+    /** When set, every scan lists the chats again first (#382), in the worker, and reports that listing. */
+    discover?: () => DiscoverInput;
+    /** The fresh listing of a scan, before its figures. */
+    onListing?: (discovery: Discovery) => void;
 }
 
 /** One scan at a time; the last result is kept until the next `summaries` call with new refs. */
@@ -140,9 +153,17 @@ export class UsageService {
         const enabled = this.opts.cacheEnabled();
         const loaded: Loaded = enabled ? loadUsageCache(this.opts.storageDir, this.opts.fs) : { cache: emptyCache(), rebuilt: false };
         const cached = loaded.cache.files;
-        const wanted = new Set(refs.map((r) => r.file));
-        this.base = Object.fromEntries(Object.entries(cached).filter(([f]) => wanted.has(f)));
+        const keep = (files: Iterable<string>): void => {
+            const wanted = new Set(files);
+            this.base = Object.fromEntries(Object.entries(cached).filter(([f]) => wanted.has(f)));
+        };
+        keep(refs.map((r) => r.file));
         this.partial = {};
+        const discover = this.opts.discover?.();
+        const listing = (d: Discovery): void => {
+            keep([...d.sessions.map((x) => x.file), ...d.claudeSubagents.map((x) => x.file)]);
+            try { this.opts.onListing?.(d); } catch { /* a listener never breaks the scan */ }
+        };
         const progress = (p: ScanProgress): void => {
             this.lastProgress = p;
             for (const c of [...this.callers]) { try { c(p, this.current()); } catch { /* a caller never breaks the scan */ } }
@@ -150,10 +171,10 @@ export class UsageService {
         };
         let res: { files: Record<string, FileSummary>; read: number; fromCache: number; aborted: boolean };
         try {
-            res = this.opts.workerPath ? await this.viaWorker(refs, cached, progress, quiet) : await this.inProcess(refs, cached, progress);
+            res = this.opts.workerPath ? await this.viaWorker(refs, cached, progress, quiet, discover, listing) : await this.inProcess(refs, cached, progress, discover, listing);
         } catch (e) {
             this.opts.log?.(`usage scan: worker failed (${(e as Error).message}); scanning in process`);
-            res = await this.inProcess(refs, cached, progress);
+            res = await this.inProcess(refs, cached, progress, discover, listing);
         }
         // A complete scan drops files that are gone; an aborted one keeps what was there and adds what was read.
         const files = res.aborted ? { ...cached, ...res.files } : res.files;
@@ -163,8 +184,13 @@ export class UsageService {
         return { files: Object.values(res.files), read: res.read, fromCache: res.fromCache, savedAt: this.opts.now?.() ?? Date.now(), aborted: res.aborted, ...(cacheNote ? { cacheNote } : {}) };
     }
 
-    private async inProcess(refs: readonly UsageRef[], cached: Record<string, FileSummary>, progress: (p: ScanProgress) => void) {
+    private async inProcess(refs: readonly UsageRef[], cached: Record<string, FileSummary>, progress: (p: ScanProgress) => void, discover?: DiscoverInput, listing?: (d: Discovery) => void) {
         const self = this;
+        if (discover) {
+            const d = await discoverAll(discover);
+            listing?.(d);
+            refs = usageRefs(d);
+        }
         return scanUsage(refs, cached, {
             signal: { get aborted() { return self.stopping; } },
             onProgress: progress,
@@ -172,15 +198,15 @@ export class UsageService {
         });
     }
 
-    private viaWorker(refs: readonly UsageRef[], cached: Record<string, FileSummary>, progress: (p: ScanProgress) => void, quiet: boolean) {
+    private viaWorker(refs: readonly UsageRef[], cached: Record<string, FileSummary>, progress: (p: ScanProgress) => void, quiet: boolean, discover?: DiscoverInput, listing?: (d: Discovery) => void) {
         return new Promise<{ files: Record<string, FileSummary>; read: number; fromCache: number; aborted: boolean }>((resolve, reject) => {
-            const data: WorkerIn = { kind: WORKER_KIND, refs: [...refs], cached, ...(quiet ? { quiet: true } : {}) };
+            const data: WorkerIn = { kind: WORKER_KIND, refs: discover ? [] : [...refs], cached, ...(discover ? { discover } : {}), ...(quiet ? { quiet: true } : {}) };
             const w = (this.opts.createWorker ?? ((f, d) => new Worker(f, { workerData: d })))(this.opts.workerPath as string, data);
             this.worker = w;
             let settled = false;
             const finish = (fn: () => void): void => { if (!settled) { settled = true; this.worker = undefined; fn(); } };
             w.on('message', (m: WorkerOut) => {
-                if (m.type === 'progress') { progress(m.progress); } else if (m.type === 'summary') { this.partial[m.summary.file] = m.summary; } else if (m.type === 'done') {
+                if (m.type === 'listing') { listing?.(m.discovery); } else if (m.type === 'progress') { progress(m.progress); } else if (m.type === 'summary') { this.partial[m.summary.file] = m.summary; } else if (m.type === 'done') {
                     finish(() => resolve({ files: m.files, read: m.read, fromCache: m.fromCache, aborted: m.aborted }));
                     void w.terminate();
                 }

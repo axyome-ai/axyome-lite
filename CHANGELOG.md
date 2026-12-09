@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.2
+
+**Live figures.** The status bar and the dashboard now count the chats and turns you write while VS Code is open. Before, they kept the figures of the moment VS Code started until you clicked Refresh, so the status bar could show 0 prompts all day. Each reading now looks for new chats first, in the background.
+
+**Version and links.** The bottom of the dashboard shows its version, with links to what's new, the GitHub repository and the form to report a problem.
+
+**A narrow sidebar fits.** In a narrow sidebar, the "When you prompt" heatmap turns on its side so all 24 hours fit, and the calendar shows the last 26 weeks, with **Show the whole year**.
+
+**The first reading.** While Axyome Lite reads your chats for the first time, Home shows "Counting…" instead of partial zeros, and **Share** and **Export report** wait until it ends.
+
+**Welcome.** The first time the dashboard opens, a card says how many chats Axyome Lite found for each assistant, with three places to start.
+
+**Copy image.** The share card can be copied to the clipboard as a picture, as well as saved.
+
+**Axyome XM.** The Files, Limits and AI tabs each have one line on what Axyome XM adds there, and the Where tab compares the two. Axyome Lite no longer shows a notification about Axyome XM after your first export.
+
 ## 0.4.1
 
 **Its own sidebar.** Axyome Lite now has an icon in the activity bar, the bar of icons at the far left of VS Code. A click opens the dashboard there, docked beside your files instead of in an editor tab, with the Chats view under it. The status bar item, **Open dashboard** and a click on a chat open the same sidebar. In a narrow sidebar the header, the tabs and the figures wrap to fit; for more room, drag the dashboard to the bottom panel or the secondary side bar. A sidebar has no find box: to search the text of a chat, click **Open as preview** above it and press `Ctrl+F` there.

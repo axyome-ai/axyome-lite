@@ -14,7 +14,7 @@ import { ChatsPanel, type PanelDeps } from './vscode/chats-panel';
 import { DASHBOARD_VIEW, DashboardViewProvider } from './vscode/dashboard-view';
 import { copyChat, exportChat, openPreview, openSource, readSettings, type ActionDeps } from './vscode/actions';
 import { ConversationDocumentProvider, PREVIEW_SCHEME } from './vscode/preview';
-import { xmHandoff } from './vscode/xm-handoff';
+import { isXmInstalled, xmHandoff } from './vscode/xm-handoff';
 import { CACHE_FILE } from './usage/cache';
 import { readCleanupPeriod } from './usage/retention';
 import { usageRefs } from './usage/scan';
@@ -41,6 +41,13 @@ export const COMMANDS = [
     'axyomeLite.showWrapped',
     'axyomeLite.openDashboard',
 ] as const;
+
+/** Same chats with the same sizes and dates (a scan's listing that changes nothing is not posted again). */
+export function sameListing(a: Discovery | undefined, b: Discovery): boolean {
+    if (!a || a.sessions.length !== b.sessions.length) { return false; }
+    const key = (d: Discovery): string => d.sessions.map((x) => `${x.id}|${x.size}|${x.mtimeMs}`).sort().join('\n');
+    return key(a) === key(b);
+}
 
 function refOf(arg: unknown, sessions: readonly SessionRef[]): SessionRef | undefined {
     if (typeof arg === 'string') { return sessions.find((s) => s.id === arg); }
@@ -70,12 +77,24 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
         workerPath: workerPathFor(__dirname),
         cacheEnabled: () => api.workspace.getConfiguration('axyomeLite').get<boolean>('usage.cache', true),
         log: (line) => { log ??= api.window.createOutputChannel('Axyome Lite'); log.appendLine(line); },
+        // #382: every scan lists the chats again, in the worker (listing reads the disk synchronously: never here),
+        // so the status bar and the dashboard count what was written since VS Code started.
+        discover: () => { const s = readSettings(api); return { extraVsCodeUserDirs: [...s.extra], codexHomeSetting: s.codexHome }; },
+        onListing: (d) => {
+            if (sameListing(discovery, d)) { return; }
+            discovery = d;
+            tree.updateSessions(d.sessions);
+            const panel = ChatsPanel.current;
+            if (panel && !panel.isDisposed) { panel.listingChanged(d); }
+        },
     }) : undefined;
     const panelDeps: PanelDeps = {
         actions, refresh, titleOf: (r) => tree.titleOf(r), labelOf: (r) => tree.labelOf(r),
         usage,
         cleanup: () => readCleanupPeriod(os.homedir()),
         cacheBytes: () => { try { return storageDir ? fs.statSync(path.join(storageDir, CACHE_FILE)).size : null; } catch { return null; } },
+        version: (context.extension?.packageJSON as { version?: string } | undefined)?.version,
+        xmInstalled: () => isXmInstalled(api),
     };
 
     const withRef = (fn: (ref: SessionRef) => Promise<unknown>) => async (arg: unknown): Promise<void> => {

@@ -8,10 +8,11 @@ import type { Boot, UsageView, WebviewMessage } from '../../src/vscode/chats-pro
 import { formatTokens } from '../../src/vscode/dashboard';
 import { renderCalendar, renderHeatmap } from '../../src/webview/activity';
 import { renderFilesTouched } from '../../src/webview/files';
-import { renderHome } from '../../src/webview/home';
-import { renderCreditsMonth } from '../../src/webview/limits';
+import { COPIED, COPY_FALLBACK, copyCardImage, renderHome } from '../../src/webview/home';
+import { renderCreditsMonth, renderLimits } from '../../src/webview/limits';
 import { BUSY_DELAY_MS, start, type VsApi } from '../../src/webview/main';
-import { ALL, migrateSavedTab, renderShell, type Filters } from '../../src/webview/shell';
+import { ALL, FOOTER_LINKS, migrateSavedTab, renderShell, type Filters } from '../../src/webview/shell';
+import { XM_LINES } from '../../src/webview/xm';
 import { credits } from '../../src/webview/usage';
 
 const NOW = new Date(2026, 10, 28, 10, 0, 0).getTime();
@@ -191,7 +192,7 @@ describe('renderHeatmap', () => {
     it('DW-4 168 cells with titles; the table twin\'s numbers equal the titles', () => {
         const grid = Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d * 7 + h) % 5));
         const f = renderHeatmap(document, grid);
-        const cells = [...f.querySelectorAll('rect.heat')];
+        const cells = [...f.querySelectorAll('svg.heatmap-wide rect.heat')];
         expect(cells).toHaveLength(168);
         const rows = [...f.querySelectorAll('table tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
         expect(rows).toHaveLength(7);
@@ -213,7 +214,7 @@ describe('renderCalendar', () => {
     it('DW-5 one cell per day; levels; table twin of the active days', () => {
         const cal = yearCalendar([['2026-03-01T12', 4], ['2026-07-04T12', 1], ['2026-12-31T12', 2]], 2026, 0);
         const f = renderCalendar(document, cal, { current: 0, longest: 1 });
-        const cells = [...f.querySelectorAll('rect.heat')];
+        const cells = [...f.querySelectorAll('svg.calendar-full rect.heat')];
         expect(cells).toHaveLength(365);
         const byDate = new Map(cells.map((c) => [c.getAttribute('data-date'), c]));
         expect(byDate.get('2026-03-01')?.getAttribute('class')).toBe('heat l3');
@@ -323,5 +324,153 @@ describe('dashboard progress (PB-2, PB-7)', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+});
+
+describe('0.4.2: version, narrow charts, partial Home, welcome, XM lines, Copy image (0.4.2)', () => {
+    const cssText = (): string => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'webview', 'chats.css'), 'utf8');
+    const narrowBlock = (): string => { const c = cssText(); const i = c.indexOf('@media (max-width: 519px) {'); return c.slice(i, c.indexOf('\n}', i)); };
+    const baseCss = (): string => { const c = cssText(); return c.slice(0, c.indexOf('@media (max-width: 519px) {')); };
+
+    it('NX-T1 renderShell: the footer reads "Axyome Lite 0.4.2" with three public links (openLink), under every tab; the name has the version as tooltip', () => {
+        const { root, api } = mount(boot({ version: '0.4.2' }));
+        const f = root.querySelector('.lite-footer');
+        expect(f?.querySelector('.footer-version')?.textContent).toBe('Axyome Lite 0.4.2');
+        expect(f?.closest('.pane')).toBeNull();
+        const links = [...(f?.querySelectorAll<HTMLButtonElement>('.footer-link') ?? [])];
+        expect(links.map((b) => b.textContent)).toEqual(["What's new", '★ GitHub', 'Report a problem']);
+        links.forEach((b) => b.click());
+        const urls = api.posted.flatMap((m) => (m.command === 'openLink' ? [m.url] : []));
+        expect(urls).toEqual(FOOTER_LINKS.map((l) => l[1]));
+        expect(urls.every((u) => u.startsWith('https://github.com/axyome-ai/axyome-lite'))).toBe(true);
+        expect(root.querySelector('.hdr-name')?.getAttribute('title')).toBe('Axyome Lite 0.4.2');
+    });
+
+    it('NX-T2 renderShell from an older host (no version): the footer says "Axyome Lite", and "undefined" appears nowhere', () => {
+        const { root } = mount(boot());
+        expect(root.querySelector('.footer-version')?.textContent).toBe('Axyome Lite');
+        expect(root.querySelector('.hdr-name')?.hasAttribute('title')).toBe(false);
+        expect(document.body.innerHTML).not.toContain('undefined');
+    });
+
+    it('NX-T7 renderHeatmap: a wide copy (24 across) and a tall copy (7 across, 24 down) of the same cells; the narrow block shows only the tall one', () => {
+        const grid = Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d * 7 + h) % 5));
+        const f = renderHeatmap(document, grid);
+        const wide = f.querySelector('svg.heatmap-wide');
+        const tall = f.querySelector('svg.heatmap-tall');
+        const titles = (s: Element | null): string[] => [...(s?.querySelectorAll('rect.heat title') ?? [])].map((t) => t.textContent ?? '').sort();
+        expect(titles(wide)).toHaveLength(168);
+        expect(titles(tall)).toEqual(titles(wide));
+        const vb = (s: Element | null): number[] => (s?.getAttribute('viewBox') ?? '').split(' ').map(Number);
+        expect(vb(tall)[2]).toBeLessThan(vb(wide)[2]);
+        expect(vb(tall)[3]).toBeGreaterThan(vb(wide)[3]);
+        expect(baseCss()).toMatch(/\.chart svg\.heatmap-tall[^{]*\{ display: none; \}/);
+        expect(narrowBlock()).toContain('.chart svg.heatmap-wide { display: none; }');
+        expect(narrowBlock()).toMatch(/\.chart svg\.heatmap-tall \{ display: block;/);
+        expect(narrowBlock()).not.toMatch(/svg\.heatmap[^-]/); // the heatmap no longer forces a sideways scroll
+    });
+
+    it('NX-T8 renderCalendar: a recent copy of exactly 26 week columns ending today, and "Show the whole year" swaps them', () => {
+        const cal = yearCalendar([['2026-03-01T12', 4], ['2026-11-27T12', 1]], 2026, 0);
+        const f = renderCalendar(document, cal, { current: 1, longest: 1 }, '2026-11-28');
+        const recent = [...f.querySelectorAll('svg.calendar-recent rect.heat')];
+        expect(new Set(recent.map((r) => r.getAttribute('x'))).size).toBe(26);
+        expect(recent.at(-1)?.getAttribute('data-date')).toBe('2026-11-28');
+        expect(f.querySelectorAll('svg.calendar-full rect.heat')).toHaveLength(365);
+        const wrap = f.querySelector('.calendar-wrap') as HTMLElement;
+        const toggle = f.querySelector<HTMLButtonElement>('.cal-toggle') as HTMLButtonElement;
+        expect(toggle.textContent).toBe('Show the whole year');
+        toggle.click();
+        expect(wrap.classList.contains('show-full')).toBe(true);
+        expect(toggle.textContent).toBe('Show the last 26 weeks');
+        expect(baseCss()).toMatch(/\.chart svg\.calendar-recent[^{]*\{ display: none; \}/);
+        expect(narrowBlock()).toContain('.chart svg.calendar-full { display: none; }');
+        expect(cssText()).toContain('.chart .calendar-wrap.show-full svg.calendar-full { display: block; }');
+    });
+
+    it('NX-T9 renderHome while the first scan runs: "—" and "Counting…", no partial zero, share and report wait; then the numbers', () => {
+        const partial = renderHome(document, view(), () => undefined, NOW, { partial: true });
+        const values = [...partial.querySelectorAll('.hero-value')].map((x) => x.textContent);
+        expect(values).toEqual(['—', '—', '—', '—']);
+        expect([...partial.querySelectorAll('.hero-sub')].every((x) => x.textContent === 'Counting…')).toBe(true);
+        expect(partial.querySelector('.streak-text')?.textContent).toBe('Counting…');
+        expect(partial.textContent).not.toMatch(/longest 0|No streak/);
+        expect([...partial.querySelectorAll<HTMLButtonElement>('.home-actions button')].every((b) => b.disabled)).toBe(true);
+        const final = renderHome(document, view(), () => undefined, NOW, { partial: false });
+        expect(final.querySelector('[data-hero="prompts"] .hero-value')?.textContent).toBe('9');
+        expect([...final.querySelectorAll<HTMLButtonElement>('.home-actions button')].some((b) => b.disabled)).toBe(false);
+    });
+
+    it('NX-T10 start with boot.welcome: the card names the chats per assistant; "Got it" posts welcomeDone, removes it, and it stays gone', () => {
+        const rows = [
+            { id: 'copilot:a', assistant: 'copilot' as const, mtimeMs: 1, size: 1 },
+            { id: 'copilot:b', assistant: 'copilot' as const, mtimeMs: 1, size: 1 },
+            { id: 'claude:c', assistant: 'claude' as const, mtimeMs: 1, size: 1 },
+        ];
+        const { root, api } = mount(boot({ welcome: true, sessions: rows }));
+        const send = (): void => { window.dispatchEvent(new window.MessageEvent('message', { data: { type: 'usage', usage: view(), partial: false } })); };
+        send();
+        const card = root.querySelector('.welcome');
+        expect(card?.querySelector('.welcome-found')?.textContent).toContain('3 chats on this computer: 2 Copilot, 1 Claude Code');
+        expect([...(card?.querySelectorAll<HTMLElement>('[data-tab]') ?? [])].map((b) => b.dataset.tab)).toEqual(['chats', 'limits', 'where']);
+        card?.querySelector<HTMLButtonElement>('.welcome-done')?.click();
+        expect(api.posted.some((m) => m.command === 'welcomeDone')).toBe(true);
+        expect(root.querySelector('.welcome')).toBeNull();
+        expect((api.state as { welcomeDismissed?: boolean }).welcomeDismissed).toBe(true);
+        send();
+        expect(root.querySelector('.welcome')).toBeNull();
+        // Without the flag (any later page): no card at all.
+        const later = mount(boot({ sessions: rows }));
+        window.dispatchEvent(new window.MessageEvent('message', { data: { type: 'usage', usage: view(), partial: false } }));
+        expect(later.root.querySelector('.welcome')).toBeNull();
+    });
+
+    it('NX-T11 one XM line in Files, Limits (with retention), AI Overview and Home, each posting xm; the Where panel; never two in one pane', () => {
+        const posted: WebviewMessage[] = [];
+        const files = renderFilesTouched(document, view().topFiles, (m) => posted.push(m));
+        expect(files.querySelectorAll('.xm-link')).toHaveLength(1);
+        files.querySelector<HTMLButtonElement>('.xm-link')?.click();
+        expect(posted).toEqual([{ command: 'xm' }]);
+        const limits = renderLimits(document, view({ retention: { days: 30, fromSetting: false, soon: 0, past: 0 } }), () => undefined, NOW, true);
+        expect([...limits.querySelectorAll('.xm-link')].map((b) => b.textContent)).toEqual([`${XM_LINES.retention}: open Axyome XM`]);
+        expect(renderLimits(document, view(), () => undefined, NOW).querySelectorAll('.xm-link')).toHaveLength(0);
+
+        const { root, api } = mount(boot({ tab: 'home' }));
+        window.dispatchEvent(new window.MessageEvent('message', { data: { type: 'usage', usage: view({ retention: { days: 30, fromSetting: false, soon: 0, past: 0 } }), partial: false } }));
+        window.dispatchEvent(new window.MessageEvent('message', { data: { type: 'where', markdown: '# Where are my chats?' } }));
+        const panes = [...root.querySelectorAll<HTMLElement>('.pane, .subpane')];
+        for (const p of panes) {
+            const own = [...p.querySelectorAll('.xm-link')].filter((x) => x.closest('.pane, .subpane') === p);
+            expect(own.length).toBeLessThanOrEqual(1);
+        }
+        expect(root.querySelectorAll('.sub-overview .xm-link')).toHaveLength(1);
+        expect(root.querySelectorAll('.pane-home .xm-link')).toHaveLength(1);
+        const panel = root.querySelector('.pane-where .lite-xm');
+        expect(panel?.querySelector('h3')?.textContent).toBe('Axyome Lite and Axyome XM');
+        expect(panel?.textContent).toContain('Searches every chat');
+        panel?.querySelector<HTMLButtonElement>('button.action')?.click();
+        expect(api.posted.filter((m) => m.command === 'xm')).toHaveLength(1);
+        // The claims about XM are the README's: each listed item appears in the README's XM paragraph.
+        const readme = fs.readFileSync(path.join(__dirname, '..', '..', 'README.md'), 'utf8').toLowerCase();
+        for (const li of [...(panel?.querySelectorAll('.lite-xm-cols > div:nth-child(2) li') ?? [])]) {
+            const words = (li.textContent ?? '').toLowerCase().replace(/^(records|searches|replays|shows|gives)/, (w) => w.slice(0, -1));
+            expect(readme).toContain(words.split(' ').slice(1, 4).join(' '));
+        }
+    });
+
+    it('NX-T13 copyCardImage: one image/png item to the clipboard; any missing piece or failure points to "Save image…"', async () => {
+        const written: unknown[][] = [];
+        const clip = { write: async (items: unknown[]) => { written.push(items); } };
+        const png = async (): Promise<Blob | undefined> => new Blob(['x'], { type: 'image/png' });
+        const item = (b: Blob): unknown => ({ 'image/png': b });
+        expect(await copyCardImage(png, clip, item)).toBe(COPIED);
+        expect(written).toHaveLength(1);
+        expect(written[0]).toHaveLength(1);
+        expect(((written[0][0] as Record<string, Blob>)['image/png']).type).toBe('image/png');
+        expect(await copyCardImage(png, undefined, item)).toBe(COPY_FALLBACK);
+        expect(await copyCardImage(png, clip, undefined)).toBe(COPY_FALLBACK);
+        expect(await copyCardImage(async () => undefined, clip, item)).toBe(COPY_FALLBACK);
+        expect(await copyCardImage(png, { write: async () => { throw new Error('denied'); } }, item)).toBe(COPY_FALLBACK);
+        expect(COPY_FALLBACK).toContain('Save image…');
     });
 });

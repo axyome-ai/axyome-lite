@@ -60,8 +60,9 @@ export async function buildAll() {
         define: { ...common.define, __CHATS_WEBVIEW_JS__: JSON.stringify(web.js), __CHATS_WEBVIEW_CSS__: JSON.stringify(web.css) },
     });
     await build({ ...common, ...small, entryPoints: [path.join(root, 'src', 'cli.ts')], outfile: path.join(root, 'dist', 'cli.js'), banner: { js: '#!/usr/bin/env node' } });
-    // The worker is minified (size limit 65 KB); its source is src/usage/worker.ts.
-    await build({ ...common, minify: true, entryPoints: [path.join(root, 'src', 'usage', 'worker.ts')], outfile: path.join(root, 'dist', 'usage-worker.js') });
+    // The worker is minified (size limit 65 KB). Its entry is src/usage/worker-main.ts, which imports only the thread's
+    // side of src/usage/worker.ts (the listing and the scan), so the host's UsageService is not bundled into it.
+    await build({ ...common, minify: true, entryPoints: [path.join(root, 'src', 'usage', 'worker-main.ts')], outfile: path.join(root, 'dist', 'usage-worker.js') });
     for (const f of ['extension.js', 'cli.js', 'usage-worker.js']) {
         const s = fs.statSync(path.join(root, 'dist', f));
         console.log(`dist/${f} ${s.size} bytes${f === 'usage-worker.js' ? ` (limit ${LIMITS.worker})` : ''}`);

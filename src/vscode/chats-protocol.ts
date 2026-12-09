@@ -41,6 +41,12 @@ export interface Boot {
     redact: boolean;
     /** A chat to open once the page is ready. */
     openId?: string;
+    /** Lite's version, for the footer (VR-1); absent from an older host. */
+    version?: string;
+    /** Axyome XM is installed: its links say "Open Axyome XM" (F-3). */
+    xmInstalled?: boolean;
+    /** The first page ever built: Home shows the welcome card once (UX-3). */
+    welcome?: boolean;
 }
 
 export interface ChatTurn { role: 'user' | 'assistant'; text: string; at?: string; tools?: string[] }
@@ -111,7 +117,7 @@ export type WebviewMessage =
     | { command: 'openFile'; index: number }
     | { command: 'filterProject'; project: string }
     | { command: 'openChat'; id: string }
-    | { command: 'where' | 'refresh' | 'xm' | 'wrapped' | 'exportAtRisk' | 'copyCardText' };
+    | { command: 'where' | 'refresh' | 'xm' | 'wrapped' | 'exportAtRisk' | 'copyCardText' | 'welcomeDone' };
 
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 4096;
 const isIndex = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1e7;
@@ -152,7 +158,7 @@ export function toWebviewMessage(m: unknown): WebviewMessage | undefined {
         case 'openFile': return isIndex(o.index) ? { command: 'openFile', index: o.index } : undefined;
         case 'filterProject': return isStr(o.project) ? { command: 'filterProject', project: o.project } : undefined;
         case 'openChat': return isStr(o.id) ? { command: 'openChat', id: o.id } : undefined;
-        case 'where': case 'refresh': case 'xm': case 'wrapped': case 'exportAtRisk': case 'copyCardText': return { command: o.command };
+        case 'where': case 'refresh': case 'xm': case 'wrapped': case 'exportAtRisk': case 'copyCardText': case 'welcomeDone': return { command: o.command };
         default: return undefined;
     }
 }
