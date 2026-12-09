@@ -102,6 +102,12 @@ describe('public docs', () => {
             expect(t, doc).not.toMatch(/Chats \(Axyome Lite\)|Open the Chats panel|Chats panel/);
         }
         for (const doc of placed) { expect(fs.readFileSync(path.join(ROOT, doc), 'utf8'), doc).toMatch(/activity bar/); }
+        // 0.4.4: the Chats list is hidden by default, so no doc sends people to right-click in it or to expand it.
+        for (const doc of DOCS) {
+            const t = fs.readFileSync(path.join(ROOT, doc), 'utf8');
+            expect(t, doc).not.toMatch(/right-click (?:a|the) chat|expand \*\*Chats\*\*|top of the Chats view/i);
+        }
+        expect(fs.readFileSync(path.join(ROOT, 'docs/onboarding.md'), 'utf8')).toMatch(/## 1\. Open your chats[\s\S]*?Click its \*\*Chats\*\* tab/);
         // A sidebar view has no find box: the docs send people to the preview to search a chat's text.
         expect(fs.readFileSync(path.join(ROOT, 'docs/tutorials/find-a-lost-chat.md'), 'utf8')).toMatch(/click \*\*Open as preview\*\* above it and press `Ctrl\+F`/);
         for (const img of ['01-chats-view.png', '05-dashboard.png', '09-dashboard-home.png', '10-dashboard-activity.png']) {

@@ -8,7 +8,7 @@ a first tour, see [Your AI coding dashboard](your-ai-coding-dashboard.md).
 
 ## 1. Open the dashboard
 
-Click the Axyome Lite item in the status bar, click the chart button at the top of the Chats view, or run
+Click the Axyome Lite item in the status bar, click the Axyome Lite icon in the activity bar, or run
 **Axyome Lite: Open dashboard** from the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`). Then open the **AI** tab.
 
 ![The AI tab](../images/05-dashboard.png)

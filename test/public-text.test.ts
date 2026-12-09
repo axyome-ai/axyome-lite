@@ -87,7 +87,9 @@ describe('public text: dashboard (0.4.0)', () => {
         const section = t.slice(at, t.indexOf('\n## ', at + 5));
         expect(section).toMatch(/Click the Axyome Lite icon in the activity bar \(the bar of icons at the far left of VS Code\)/);
         expect(section).toMatch(/The dashboard opens in its own sidebar; for more room, drag\s+it to the bottom panel or the secondary side bar\./);
-        expect(t).toMatch(/A \*\*Chats\*\* view in the Axyome Lite sidebar, under the dashboard/);
+        // 0.4.4: the dashboard's Chats tab is the way to browse; the Chats view is hidden by default and can be shown.
+        expect(t).toMatch(/The dashboard's \*\*Chats\*\* tab lists every chat, newest first, grouped by day/);
+        expect(t).toMatch(/Show the \*\*Chats\*\* view from the \*\*…\*\* menu of the Axyome Lite sidebar/);
         expect(t).not.toMatch(/Explorer/);
         // The manifest agrees with the text.
         const pkg = JSON.parse(read('package.json')) as { contributes: { viewsContainers: { activitybar: { title: string }[] } } };

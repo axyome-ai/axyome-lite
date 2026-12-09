@@ -111,7 +111,8 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
         // SV-2, SV-3: the dashboard docked in Lite's own sidebar, as a webview view.
         api.window.registerWebviewViewProvider(DASHBOARD_VIEW, new DashboardViewProvider(panelDeps)),
         api.workspace.registerTextDocumentContentProvider(PREVIEW_SCHEME, docs),
-        api.commands.registerCommand('axyomeLite.showChats', async () => { await api.commands.executeCommand('axyomeLite.chats.focus'); }),
+        // The Chats list is hidden by default (it repeats the dashboard's Chats tab), so "Show my chats" opens that tab.
+        api.commands.registerCommand('axyomeLite.showChats', async () => { await ChatsPanel.show(panelDeps, 'chats'); }),
         api.commands.registerCommand('axyomeLite.openChats', async () => { await ChatsPanel.show(panelDeps, 'chats'); }),
         api.commands.registerCommand('axyomeLite.refresh', async () => {
             const d = await refresh();

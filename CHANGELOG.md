@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.4
+
+**One list of chats.** The **Chats** view under the dashboard repeated the dashboard's **Chats** tab, so it is now hidden by default. The tab lists every chat, filters by title, project, assistant and date, and opens each chat with **Export…**, **Copy** and **Open as Markdown source** above it. **Show my chats** opens that tab. To browse by assistant and project, show the **Chats** view again from the **…** menu of the Axyome Lite sidebar. If you already show it, it stays.
+
+## 0.4.3
+
+**The version in the header.** The dashboard's header now reads "Axyome Lite 0.4.3", so you can see at once which version you have. In a narrow sidebar the version stays at the bottom of the dashboard.
+
 ## 0.4.2
 
 **Live figures.** The status bar and the dashboard now count the chats and turns you write while VS Code is open. Before, they kept the figures of the moment VS Code started until you clicked Refresh, so the status bar could show 0 prompts all day. Each reading now looks for new chats first, in the background.

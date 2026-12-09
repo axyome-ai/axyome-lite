@@ -9,9 +9,9 @@ before the chat leaves your computer.
 
 ## 1. Export the chat
 
-In the Chats view, right-click the chat and choose **Export chat to Markdown…**.
+Open the chat in the dashboard's **Chats** tab and click **Export…** above it.
 
-![Right-click a chat and choose Export chat to Markdown…](../images/07-export-menu.png)
+![A chat open in the Chats tab, with Export… above it](../images/07-export-menu.png)
 
 Choose where to save it. The suggested file name is the chat's title.
 

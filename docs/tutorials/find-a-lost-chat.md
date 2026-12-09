@@ -5,43 +5,37 @@
 Last week Copilot gave you a good answer, and now you cannot remember in which project, or when. Axyome Lite lists
 every chat of every project in one place.
 
-## 1. Open the Chats view
+## 1. Open the Chats tab
 
-Click the **Axyome Lite** icon in the activity bar, the bar of icons at the far left of VS Code, and expand **Chats**
-under the dashboard.
+Click the **Axyome Lite** icon in the activity bar, the bar of icons at the far left of VS Code, then the dashboard's
+**Chats** tab.
 
-## 2. Go to the assistant and the project
+## 2. Narrow it down
 
-Expand **Copilot**, then the project folder you were working in. Chats are sorted newest first, and each line starts
-with the date of its last change.
+The tab lists every chat of every project, newest first, grouped by day, even projects that are not open now. Pick
+**Copilot** and a date range (**Last 7 days**), and type part of the title or the project name in the filter box.
 
-![Chats grouped by assistant and project, newest first](../images/01-chats-view.png)
+![The Chats tab: every chat, newest first, grouped by day](../images/01-chats-view.png)
 
-Not sure which project? Every project of that assistant is listed, even the ones that are not open now. Copilot
-chats started with no folder open are under **(no folder)**.
-
-Tip: the dashboard's **Chats** tab (or the button at the top of the Chats view, **Open the Chats tab**) shows every chat
-in one list.
-Type part of the title or the project name in its filter box, and pick the assistant and a date range.
+Prefer to browse by assistant and project? Show the **Chats** view from the **…** menu of the Axyome Lite sidebar.
+Copilot chats started with no folder open are under **(no folder)** there.
 
 ## 3. Open it
 
 Click the chat. It opens in the dashboard's Chats tab, formatted, with every message in order. Long chats load 50 turns
 at a time. To search the text of a long chat, click **Open as preview** above it and press `Ctrl+F` (`Cmd+F` on macOS)
 there. Prefer VS Code's Markdown preview? Set
-`axyomeLite.openChatIn` to `preview`. To see the text itself, right-click the chat and choose **Open chat as Markdown
-source**.
+`axyomeLite.openChatIn` to `preview`. To see the text itself, click **Open as Markdown source** above the chat.
 
 ![The chat opened in the Markdown preview](../images/04-copilot-chat-preview.png)
 
 ## 4. Keep what you need
 
-Use **Copy** or **Export…** above the chat in the dashboard, or right-click the chat in the Chats view and choose **Copy
-chat as Markdown** or **Export chat to Markdown…**. Each code block in the dashboard also has its own **Copy** button.
+Use **Copy** or **Export…** above the chat in the dashboard. Each code block also has its own **Copy** button.
 
 ## It is not in the list
 
-- Click **Refresh** at the top of the Chats view.
+- Click **Refresh** (↻) at the top of the dashboard.
 - Click **?** (**Where are my chats?**) to see which folders were checked. A portable VS Code keeps its chats in its
   own folder: add it in the setting `axyomeLite.extraVsCodeUserDirs`.
 - Axyome Lite lists chats by title and date; it does not search inside them. To search the text of every chat, use

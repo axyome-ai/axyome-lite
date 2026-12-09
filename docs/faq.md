@@ -70,7 +70,7 @@ Axyome Lite finds your Claude Code and Codex chats, and the Copilot chats of VS 
 
 ## A new chat does not appear
 
-Click **Refresh** at the top of the Chats view.
+Click **Refresh** (↻) at the top of the dashboard.
 
 ## My Claude Code subagent runs are not listed
 

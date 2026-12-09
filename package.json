@@ -2,7 +2,7 @@
   "name": "axyome-lite",
   "displayName": "Axyome Lite — Claude Code Usage, Copilot Usage & Codex Usage Dashboard + Chat History",
   "description": "Your AI coding dashboard for Copilot, Claude Code and Codex: prompts, tokens per model, Copilot credits, Codex limits, an activity heatmap and the files your AI edited, in a status bar and a dashboard. Find, open and export every chat to Markdown. Local only, no account, open source.",
-  "version": "0.4.2",
+  "version": "0.4.4",
   "publisher": "axyome-ai",
   "license": "MIT",
   "icon": "resources/icon-128.png",
@@ -89,7 +89,7 @@
         {
           "id": "axyomeLite.chats",
           "name": "Chats",
-          "visibility": "collapsed"
+          "visibility": "hidden"
         }
       ]
     },

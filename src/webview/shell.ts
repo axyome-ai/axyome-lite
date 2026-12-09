@@ -42,7 +42,7 @@ export interface ShellOptions {
     onSub?(sub: AiSub): void;
     onFilters(f: Filters): void;
     onRefresh(): void;
-    /** Lite's version for the footer and the name's tooltip (VR-1); absent from an older host. */
+    /** Lite's version for the header and the footer (VR-1, VH-1); absent from an older host. */
     version?: string;
     /** Opens a public link (the footer's); the host opens http(s) links only. */
     onLink?(url: string): void;
@@ -115,9 +115,8 @@ export function renderShell(doc: Document, opts: ShellOptions): Shell {
     const filters: Filters = { ...opts.filters };
     const root = el(doc, 'div', 'shell');
     const header = el(doc, 'header', 'hdr');
-    const name = el(doc, 'span', 'hdr-name', 'Axyome Lite');
-    if (opts.version) { name.title = `Axyome Lite ${opts.version}`; }
-    header.appendChild(name);
+    // VH-1: the header shows the version (the footer has it too; a narrow sidebar hides this name).
+    header.appendChild(el(doc, 'span', 'hdr-name', opts.version ? `Axyome Lite ${opts.version}` : 'Axyome Lite'));
     const controls = el(doc, 'div', 'hdr-controls');
     const changed = (): void => opts.onFilters({ ...filters });
     controls.appendChild(select(doc, 'Period', USAGE_PERIODS.map((p) => [String(p), PERIOD_LABEL[String(p)]]), String(filters.period), (v) => {

@@ -41,7 +41,7 @@ describe('extension', () => {
         expect(c.subscriptions.length).toBeGreaterThanOrEqual(10);
     });
 
-    it('SV-T1 the manifest: Lite\'s own activity-bar container, the dashboard view first, the Chats tree second and collapsed', () => {
+    it('SV-T1 the manifest: Lite\'s own activity-bar container, the dashboard view first, the Chats tree second and hidden by default', () => {
         const root = path.join(__dirname, '..');
         const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
             files: string[];
@@ -61,7 +61,7 @@ describe('extension', () => {
         expect(Object.keys(c.views)).toEqual(['axyome-lite']);
         expect(c.views['axyome-lite']).toEqual([
             { type: 'webview', id: 'axyomeLite.dashboard', name: 'Dashboard' },
-            { id: 'axyomeLite.chats', name: 'Chats', visibility: 'collapsed' },
+            { id: 'axyomeLite.chats', name: 'Chats', visibility: 'hidden' },
         ]);
         const onDashboard = c.menus['view/title'].filter((x) => x.when === 'view == axyomeLite.dashboard').map((x) => x.command);
         expect(onDashboard).toEqual(['axyomeLite.refresh', 'axyomeLite.whereAreMyChats']);
@@ -80,6 +80,28 @@ describe('extension', () => {
         expect(m.calls.some((x) => x.name === 'window.createWebviewPanel')).toBe(false);
         expect(m.calls.filter((x) => x.name === 'commands.executeCommand' && x.args[0] === 'axyomeLite.dashboard.focus')).toHaveLength(3);
         expect(m.panels).toHaveLength(1);
+        ChatsPanel.current = undefined;
+    });
+
+    it('CH-T1 the manifest: the Chats list is still contributed (it can be shown from the sidebar\'s menu) but hidden by default', () => {
+        const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')) as { contributes: { views: Record<string, { id: string; visibility?: string }[]> } };
+        const chats = pkg.contributes.views['axyome-lite'].find((v) => v.id === 'axyomeLite.chats');
+        expect(chats).toBeTruthy();
+        expect(chats?.visibility).toBe('hidden');
+    });
+
+    it('CH-T2 the command "Show my chats" opens the dashboard\'s Chats tab and never focuses the hidden list', async () => {
+        ChatsPanel.current = undefined;
+        ChatsPanel.pending = undefined;
+        const m = createVscodeMock();
+        activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
+        await m.commands.executeCommand('axyomeLite.showChats');
+        const focused = m.calls.filter((x) => x.name === 'commands.executeCommand').map((x) => x.args[0]);
+        expect(focused).toContain('axyomeLite.dashboard.focus');
+        expect(focused).not.toContain('axyomeLite.chats.focus');
+        const v = m.panels[0];
+        const i = v.html.indexOf('id="boot">') + 10;
+        expect((JSON.parse(v.html.slice(i, v.html.indexOf('</script>', i))) as Boot).tab).toBe('chats');
         ChatsPanel.current = undefined;
     });
 

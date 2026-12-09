@@ -79,14 +79,14 @@ Axyome Lite finds them for you, on Windows, macOS and Linux.
 
 ## Find, read and export every chat
 
-- **Browse.** A **Chats** view in the Axyome Lite sidebar, under the dashboard: assistant → project → conversation, newest first.
+- **Browse.** The dashboard's **Chats** tab lists every chat, newest first, grouped by day. Filter by title, project, assistant and date. Prefer a list by assistant and project? Show the **Chats** view from the **…** menu of the Axyome Lite sidebar.
 - **Read.** The **Chats** tab lists every chat beside a reader. Each message shows formatted: lists, tables, quotes and code blocks with a Copy button. Images in chats are never loaded.
 - **Open as Markdown.** Any conversation also opens as a read-only Markdown page, in VS Code's preview or as source.
 - **Export.** Save a conversation as a `.md` file, or copy it as Markdown. Secrets (API keys, tokens, JWTs, IDs, `password=` values) are replaced with `[REDACTED]` by default.
 
 Exports are complete: long replies are never cut.
 
-![The Chats view in the Axyome Lite sidebar: chats grouped by assistant and project, newest first, with the date and title of each](docs/images/01-chats-view.png)
+![The Chats tab of the dashboard: every chat, newest first, grouped by day, with a filter box, the assistants and a date range](docs/images/01-chats-view.png)
 
 **Open any chat as Markdown**
 

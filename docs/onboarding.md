@@ -4,21 +4,17 @@ Five short steps, from installing Axyome Lite to your first export and your dash
 
 The screenshots use invented demo chats.
 
-## 1. Open the Chats view
+## 1. Open your chats
 
 Click the **Axyome Lite** icon in the activity bar, the bar of icons at the far left of VS Code. The sidebar shows the
-dashboard, and under it the **Chats** section. Expand **Chats**: it lists every chat it found:
+dashboard. Click its **Chats** tab: it lists every chat it found, newest first, grouped by day, with the assistant,
+the project and the title of each. Type part of a title or a project name in the filter box, or pick an assistant and
+a date range.
 
-- first by assistant (Copilot, Claude Code, Codex), with the number of chats;
-- then by project folder;
-- then one line per chat, newest first, with the date of its last change and its title.
+![The Chats tab](images/01-chats-view.png)
 
-Copilot chats started with no folder open are grouped under **(no folder)**.
-
-![The Chats view](images/01-chats-view.png)
-
-The four buttons at the top of the view are **Refresh**, **My chats**, **Where are my chats?** and **Search all
-chats**. Click **Refresh** after a new chat, to see it in the list.
+**Refresh** (↻, at the top of the dashboard) looks for new chats at once. Prefer a list by assistant and project? Show
+the **Chats** view from the **…** menu of the Axyome Lite sidebar.
 
 ## 2. See where your chats are kept
 
@@ -36,18 +32,18 @@ Click any chat. It opens in the dashboard's **Chats** tab, beside the list of ev
 project, start time, turns), then every message in order. Code blocks stay code blocks.
 
 To open chats as read-only Markdown pages in VS Code's preview instead, set `axyomeLite.openChatIn` to `preview`, or
-right-click a chat and choose **Open chat as Markdown source**.
+click **Open as preview** or **Open as Markdown source** above an open chat.
 
 ![A Copilot chat opened in the Markdown preview](images/04-copilot-chat-preview.png)
 
 ## 4. Export or copy it
 
-Right-click a chat:
+Above an open chat:
 
-- **Export chat to Markdown…** saves it as a `.md` file where you choose;
-- **Copy chat as Markdown** puts it on the clipboard, ready to paste into an issue, a pull request or a note.
+- **Export…** saves it as a `.md` file where you choose;
+- **Copy** puts it on the clipboard as Markdown, ready to paste into an issue, a pull request or a note.
 
-![Right-click a chat to open, export or copy it](images/07-export-menu.png)
+![A chat open in the Chats tab, with Export… and Copy above it](images/07-export-menu.png)
 
 Secrets in the chat (API keys, tokens, passwords) are replaced with `[REDACTED]` in exports, copies and previews.
 See [Share a chat safely](tutorials/share-a-chat-safely.md).
