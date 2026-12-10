@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.6
+
+**A 2-minute demo.** The README links to a short video of Axyome Lite in VS Code, recorded with demo data: [Watch the 2-minute demo](https://www.youtube.com/watch?v=b8NZevLmKl4). Nothing else changed.
+
 ## 0.4.5
 
 **The sidebar, like Axyome XM.** The top of the Axyome Lite sidebar now reads "Axyome Lite v0.4.5: Dashboard", and the sidebar holds the dashboard only: the separate **Chats** section is gone. A chat button at the top of the dashboard opens its **Chats** tab from any other tab. The dashboard's own header no longer repeats the name; the version also stays at its bottom.
