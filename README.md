@@ -10,6 +10,8 @@
 
 ![The Home tab of the dashboard: prompts, tokens and Copilot credits today, the Codex limit, a 9-day streak and this week against last week](docs/images/09-dashboard-home.png)
 
+▶ [Watch the 2-minute demo](https://www.youtube.com/watch?v=b8NZevLmKl4) (recorded in VS Code with demo data).
+
 ## Get started
 
 | | |

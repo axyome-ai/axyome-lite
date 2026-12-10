@@ -79,6 +79,8 @@ describe('public text: dashboard (0.4.0)', () => {
         expect(t).toMatch(/never shows\s+a file path, a chat title, a project, a model or a name/);
         expect(t).toMatch(/paths of the files your assistants edited[^.]*never chat text/);
         expect(t).toMatch(/every 5 minutes \(every 15 with the cache off\)/);
+        // The demo video, under the hero image (its ID as uploaded on 10 Dec 2026).
+        expect(t).toContain('[Watch the 2-minute demo](https://www.youtube.com/watch?v=b8NZevLmKl4)');
     });
 
     it('SV-T9 the README says where the dashboard lives: its own sidebar, from the activity-bar icon', () => {
