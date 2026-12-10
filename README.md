@@ -79,7 +79,7 @@ Axyome Lite finds them for you, on Windows, macOS and Linux.
 
 ## Find, read and export every chat
 
-- **Browse.** The dashboard's **Chats** tab lists every chat, newest first, grouped by day. Filter by title, project, assistant and date. Prefer a list by assistant and project? Show the **Chats** view from the **…** menu of the Axyome Lite sidebar.
+- **Browse.** The dashboard's **Chats** tab lists every chat, newest first, grouped by day. Filter by title, project, assistant and date. The chat button at the top of the dashboard opens the tab from anywhere.
 - **Read.** The **Chats** tab lists every chat beside a reader. Each message shows formatted: lists, tables, quotes and code blocks with a Copy button. Images in chats are never loaded.
 - **Open as Markdown.** Any conversation also opens as a read-only Markdown page, in VS Code's preview or as source.
 - **Export.** Save a conversation as a `.md` file, or copy it as Markdown. Secrets (API keys, tokens, JWTs, IDs, `password=` values) are replaced with `[REDACTED]` by default.
@@ -141,7 +141,6 @@ Axyome Lite shows your usage and finds and exports chats. **[Axyome XM](https://
 | `axyomeLite.usage.cache` | `true` | Keep the usage cache (counts and edited-file paths, no chat text) so the dashboard opens without reading every chat again |
 | `axyomeLite.export.redactSecrets` | `true` | Replace secrets with `[REDACTED]` in previews, exports and copies |
 | `axyomeLite.export.footer` | `true` | Add one line, "Exported with Axyome Lite", at the end of an export |
-| `axyomeLite.openChatIn` | `panel` | What a click on a chat in the Chats view opens: the dashboard's Chats tab or a Markdown preview |
 | `axyomeLite.extraVsCodeUserDirs` | `[]` | More VS Code user folders to search (portable installs) |
 | `axyomeLite.codexHome` | `""` | Codex home folder; empty means `$CODEX_HOME`, else `~/.codex` |
 

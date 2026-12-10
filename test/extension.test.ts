@@ -9,7 +9,7 @@ import { ChatsTreeProvider, type ChatNode } from '../src/vscode/chats-tree';
 import { ConversationDocumentProvider } from '../src/vscode/preview';
 import * as xmHandoffModule from '../src/vscode/xm-handoff';
 import { xmHandoff } from '../src/vscode/xm-handoff';
-import { exportChat } from '../src/vscode/actions';
+import { exportChat, openPreview } from '../src/vscode/actions';
 import { handleWrappedMessage, showWrappedPanel } from '../src/vscode/wrapped-panel';
 import { createMemento, createVscodeMock } from './__mocks__/vscode';
 import { discoverAll } from '../src/locate';
@@ -36,12 +36,12 @@ describe('extension', () => {
         const c = ctx();
         activate(c as unknown as vscodeTypes.ExtensionContext, asApi(m));
         expect([...m.commandsRegistered.keys()].sort()).toEqual([...COMMANDS].sort());
-        expect(m.calls.some((x) => x.name === 'window.registerTreeDataProvider' && x.args[0] === 'axyomeLite.chats')).toBe(true);
+        expect(m.calls.some((x) => x.name === 'window.registerWebviewViewProvider' && x.args[0] === 'axyomeLite.dashboard')).toBe(true);
         expect(m.calls.some((x) => x.name === 'workspace.registerTextDocumentContentProvider' && x.args[0] === 'axyome-lite')).toBe(true);
         expect(c.subscriptions.length).toBeGreaterThanOrEqual(10);
     });
 
-    it('SV-T1 the manifest: Lite\'s own activity-bar container, the dashboard view first, the Chats tree second and hidden by default', () => {
+    it('SV-T1 the manifest: Lite\'s own activity-bar container with one view, the dashboard, whose title bar opens the Chats tab', () => {
         const root = path.join(__dirname, '..');
         const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
             files: string[];
@@ -52,7 +52,7 @@ describe('extension', () => {
             };
         };
         const c = pkg.contributes;
-        expect(c.viewsContainers.activitybar).toEqual([{ id: 'axyome-lite', title: 'Axyome Lite', icon: 'resources/axyome-lite-icon.svg' }]);
+        expect(c.viewsContainers.activitybar).toEqual([{ id: 'axyome-lite', title: `Axyome Lite v${(pkg as unknown as { version: string }).version}`, icon: 'resources/axyome-lite-icon.svg' }]);
         const icon = fs.readFileSync(path.join(root, 'resources', 'axyome-lite-icon.svg'), 'utf8');
         expect(icon).toContain('viewBox="0 0 24 24"');
         expect(icon).toContain('currentColor');
@@ -61,19 +61,18 @@ describe('extension', () => {
         expect(Object.keys(c.views)).toEqual(['axyome-lite']);
         expect(c.views['axyome-lite']).toEqual([
             { type: 'webview', id: 'axyomeLite.dashboard', name: 'Dashboard' },
-            { id: 'axyomeLite.chats', name: 'Chats', visibility: 'hidden' },
         ]);
         const onDashboard = c.menus['view/title'].filter((x) => x.when === 'view == axyomeLite.dashboard').map((x) => x.command);
-        expect(onDashboard).toEqual(['axyomeLite.refresh', 'axyomeLite.whereAreMyChats']);
+        expect(onDashboard).toEqual(['axyomeLite.openChats', 'axyomeLite.refresh', 'axyomeLite.whereAreMyChats']);
     });
 
-    it('SV-T2 activate registers the dashboard view and the Chats tree, and opens no editor tab for the dashboard', async () => {
+    it('SV-T2 activate registers the dashboard view only (no Chats tree view), and opens no editor tab for the dashboard', async () => {
         ChatsPanel.current = undefined;
         const m = createVscodeMock();
         activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
         const reg = m.calls.filter((x) => x.name === 'window.registerWebviewViewProvider');
         expect(reg.map((x) => x.args[0])).toEqual(['axyomeLite.dashboard']);
-        expect(m.calls.some((x) => x.name === 'window.registerTreeDataProvider' && x.args[0] === 'axyomeLite.chats')).toBe(true);
+        expect(m.calls.some((x) => x.name === 'window.registerTreeDataProvider')).toBe(false);
         for (const cmd of ['axyomeLite.openDashboard', 'axyomeLite.showDashboard', 'axyomeLite.openChats']) {
             await m.commands.executeCommand(cmd);
         }
@@ -83,11 +82,20 @@ describe('extension', () => {
         ChatsPanel.current = undefined;
     });
 
-    it('CH-T1 the manifest: the Chats list is still contributed (it can be shown from the sidebar\'s menu) but hidden by default', () => {
-        const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')) as { contributes: { views: Record<string, { id: string; visibility?: string }[]> } };
-        const chats = pkg.contributes.views['axyome-lite'].find((v) => v.id === 'axyomeLite.chats');
-        expect(chats).toBeTruthy();
-        expect(chats?.visibility).toBe('hidden');
+    it('CH-T1 the manifest: no Chats view, no menu for it, no openChatIn setting; the dashboard\'s title bar opens the Chats tab first', () => {
+        const text = fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8');
+        const pkg = JSON.parse(text) as { contributes: { views: Record<string, { id: string }[]>; menus: Record<string, { command: string; when?: string; group?: string }[]>; commands: { command: string; icon?: string }[]; configuration: { properties: Record<string, unknown> } } };
+        expect(pkg.contributes.views['axyome-lite'].map((v) => v.id)).toEqual(['axyomeLite.dashboard']);
+        expect(text).not.toContain('view == axyomeLite.chats');
+        expect(pkg.contributes.configuration.properties['axyomeLite.openChatIn']).toBeUndefined();
+        const first = pkg.contributes.menus['view/title'].find((x) => x.when === 'view == axyomeLite.dashboard' && x.group === 'navigation@0');
+        expect(first?.command).toBe('axyomeLite.openChats');
+        expect(pkg.contributes.commands.find((x) => x.command === 'axyomeLite.openChats')?.icon).toBe('$(comment-discussion)');
+    });
+
+    it('ST-T1 the sidebar title carries the version, as Axyome XM: "Axyome Lite v" + package.json version', () => {
+        const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')) as { version: string; contributes: { viewsContainers: { activitybar: { title: string }[] } } };
+        expect(pkg.contributes.viewsContainers.activitybar[0].title).toBe(`Axyome Lite v${pkg.version}`);
     });
 
     it('CH-T2 the command "Show my chats" opens the dashboard\'s Chats tab and never focuses the hidden list', async () => {
@@ -208,25 +216,26 @@ describe('open a chat', () => {
         return JSON.parse(html.slice(i, html.indexOf('</script>', i))) as Boot;
     };
 
-    it('PV-T1 openChatIn "preview": the Markdown preview opens, not the text editor', async () => {
-        const m = createVscodeMock({ config: { 'axyomeLite.openChatIn': 'preview' } });
-        activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
-        await m.commands.executeCommand('axyomeLite.openConversation', node);
+    // The dashboard's "Open as preview" button calls openPreview (0.4.5 removed the openChatIn setting).
+    const previewDeps = (m: ReturnType<typeof createVscodeMock>) => ({ api: asApi(m), docs: new ConversationDocumentProvider(), globalState: createMemento() as unknown as vscodeTypes.Memento, current: async () => ({ roots: [], sessions: [node.ref], editorDirs: [], claudeSubagents: [] }) });
+
+    it('PV-T1 openPreview: the Markdown preview opens, not the text editor', async () => {
+        const m = createVscodeMock();
+        await openPreview(previewDeps(m), node.ref);
         const preview = m.calls.filter((x) => x.name === 'commands.executeCommand' && x.args[0] === 'markdown.showPreview');
         expect(preview).toHaveLength(1);
         expect(String(preview[0].args[1])).toBe('axyome-lite:/claude/fx.md');
         expect(m.calls.some((x) => x.name === 'window.showTextDocument')).toBe(false);
     });
 
-    it('PV-T2 without a Markdown preview the source editor opens instead, with no error', async () => {
-        const m = createVscodeMock({ config: { 'axyomeLite.openChatIn': 'preview' } });
+    it('PV-T2 openPreview without a Markdown preview: the source editor opens instead, with no error', async () => {
+        const m = createVscodeMock();
         const run = m.commands.executeCommand;
         m.commands.executeCommand = async (id: string, ...args: unknown[]): Promise<unknown> => {
             if (id === 'markdown.showPreview') { m.calls.push({ name: 'commands.executeCommand', args: [id, ...args] }); throw new Error(`command '${id}' not found`); }
             return run(id, ...args);
         };
-        activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
-        await m.commands.executeCommand('axyomeLite.openConversation', node);
+        await openPreview(previewDeps(m), node.ref);
         const shown = m.calls.filter((x) => x.name === 'window.showTextDocument');
         expect(shown).toHaveLength(1);
         expect(shown[0].args[1]).toEqual({ preview: true });
@@ -245,9 +254,9 @@ describe('open a chat', () => {
         expect(provider.provideTextDocumentContent({ path: uri.slice('axyome-lite:'.length) } as vscodeTypes.Uri)).toBe(expected);
     });
 
-    it('X-8 openChatIn "panel" (default): a click opens the Chats panel on that chat', async () => {
+    it('X-8 openConversation opens the dashboard\'s Chats tab on that chat; an old stored openChatIn "preview" is ignored', async () => {
         ChatsPanel.current = undefined;
-        const m = createVscodeMock();
+        const m = createVscodeMock({ config: { 'axyomeLite.openChatIn': 'preview' } });
         activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
         await m.commands.executeCommand('axyomeLite.openConversation', node);
         expect(m.calls.some((x) => x.name === 'window.createWebviewPanel')).toBe(false);
@@ -354,7 +363,7 @@ describe('progress in VS Code (PB-7, PB-10)', () => {
             const m = createVscodeMock();
             activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
             await m.commands.executeCommand('axyomeLite.showWrapped');
-            expect(m.progressRuns.some((r) => JSON.stringify(r.options.location) === JSON.stringify({ viewId: 'axyomeLite.chats' }))).toBe(true);
+            expect(m.progressRuns.some((r) => JSON.stringify(r.options.location) === JSON.stringify({ viewId: 'axyomeLite.dashboard' }))).toBe(true); // 0.4.5: the only view
             const run = m.progressRuns.find((r) => r.options.location === m.ProgressLocation.Notification);
             expect(run?.options).toMatchObject({ cancellable: true, title: `Axyome Lite: My AI coding year ${year}` });
             const last = run?.reports.at(-1)?.message ?? '';

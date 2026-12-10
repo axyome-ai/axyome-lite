@@ -102,10 +102,10 @@ describe('public docs', () => {
             expect(t, doc).not.toMatch(/Chats \(Axyome Lite\)|Open the Chats panel|Chats panel/);
         }
         for (const doc of placed) { expect(fs.readFileSync(path.join(ROOT, doc), 'utf8'), doc).toMatch(/activity bar/); }
-        // 0.4.4: the Chats list is hidden by default, so no doc sends people to right-click in it or to expand it.
+        // 0.4.4-0.4.5: there is no Chats view in the sidebar any more, and no openChatIn setting.
         for (const doc of DOCS) {
             const t = fs.readFileSync(path.join(ROOT, doc), 'utf8');
-            expect(t, doc).not.toMatch(/right-click (?:a|the) chat|expand \*\*Chats\*\*|top of the Chats view/i);
+            expect(t, doc).not.toMatch(/right-click (?:a|the) chat|expand \*\*Chats\*\*|top of the Chats view|Chats\*\* view|openChatIn/i);
         }
         expect(fs.readFileSync(path.join(ROOT, 'docs/onboarding.md'), 'utf8')).toMatch(/## 1\. Open your chats[\s\S]*?Click its \*\*Chats\*\* tab/);
         // A sidebar view has no find box: the docs send people to the preview to search a chat's text.

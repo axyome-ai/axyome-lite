@@ -87,13 +87,15 @@ describe('public text: dashboard (0.4.0)', () => {
         const section = t.slice(at, t.indexOf('\n## ', at + 5));
         expect(section).toMatch(/Click the Axyome Lite icon in the activity bar \(the bar of icons at the far left of VS Code\)/);
         expect(section).toMatch(/The dashboard opens in its own sidebar; for more room, drag\s+it to the bottom panel or the secondary side bar\./);
-        // 0.4.4: the dashboard's Chats tab is the way to browse; the Chats view is hidden by default and can be shown.
+        // The dashboard's Chats tab is the way to browse (0.4.4); there is no Chats view any more (0.4.5).
         expect(t).toMatch(/The dashboard's \*\*Chats\*\* tab lists every chat, newest first, grouped by day/);
-        expect(t).toMatch(/Show the \*\*Chats\*\* view from the \*\*…\*\* menu of the Axyome Lite sidebar/);
+        // 0.4.5: one view, the dashboard; its title bar has a chat button for the Chats tab.
+        expect(t).toMatch(/The chat button at the top of the dashboard opens the tab from anywhere/);
+        expect(t).not.toMatch(/Chats\*\* view|openChatIn/);
         expect(t).not.toMatch(/Explorer/);
         // The manifest agrees with the text.
-        const pkg = JSON.parse(read('package.json')) as { contributes: { viewsContainers: { activitybar: { title: string }[] } } };
-        expect(pkg.contributes.viewsContainers.activitybar[0].title).toBe('Axyome Lite');
+        const pkg = JSON.parse(read('package.json')) as { version: string; contributes: { viewsContainers: { activitybar: { title: string }[] } } };
+        expect(pkg.contributes.viewsContainers.activitybar[0].title).toBe(`Axyome Lite v${pkg.version}`); // 0.4.5, as Axyome XM
         expect(m.scanExport(ROOT, [m.INTERNAL_REF])).toEqual([]);
     });
 });

@@ -12,7 +12,6 @@ import { readConversation } from '../read';
 import { renderConversationMarkdown } from '../render/markdown';
 import type { ConversationDocumentProvider } from './preview';
 
-export type OpenChatIn = 'panel' | 'preview';
 
 export interface Settings {
     redact: boolean;
@@ -20,7 +19,6 @@ export interface Settings {
     extra: string[];
     codexHome: string;
     days: number;
-    openChatIn: OpenChatIn;
 }
 
 export function readSettings(api: Pick<typeof vscodeTypes, 'workspace'>): Settings {
@@ -31,7 +29,6 @@ export function readSettings(api: Pick<typeof vscodeTypes, 'workspace'>): Settin
         extra: c.get<string[]>('extraVsCodeUserDirs', []),
         codexHome: c.get<string>('codexHome', ''),
         days: c.get<number>('dashboard.days', 30),
-        openChatIn: c.get<string>('openChatIn', 'panel') === 'preview' ? 'preview' : 'panel',
     };
 }
 

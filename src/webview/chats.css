@@ -142,7 +142,6 @@ hr { border: 0; border-top: 1px solid var(--vscode-widget-border, var(--vscode-p
 /* 0.4.0 dashboard shell (LD-1): header, status, tab bar, AI sub-tabs */
 .shell { display: flex; flex-direction: column; height: 100vh; }
 .hdr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px 4px; }
-.hdr-name { font-weight: 600; font-size: 1.1em; margin-right: auto; }
 .hdr-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .hdr-select { max-width: 220px; padding: 2px 4px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); }
 .status { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 12px 4px; font-size: .85em; opacity: .8; min-height: 1.2em; }
@@ -212,7 +211,6 @@ hr { border: 0; border-top: 1px solid var(--vscode-widget-border, var(--vscode-p
    with its Back button). */
 @media (max-width: 519px) {
     .hdr { padding: 6px 8px 2px; gap: 6px; }
-    .hdr-name { display: none; } /* the view's own title already says Axyome Lite */
     .hdr-controls { width: 100%; }
     .hdr-select { flex: 1 1 120px; max-width: none; min-width: 0; }
     .status { padding: 0 8px 4px; }

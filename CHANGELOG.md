@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.5
+
+**The sidebar, like Axyome XM.** The top of the Axyome Lite sidebar now reads "Axyome Lite v0.4.5: Dashboard", and the sidebar holds the dashboard only: the separate **Chats** section is gone. A chat button at the top of the dashboard opens its **Chats** tab from any other tab. The dashboard's own header no longer repeats the name; the version also stays at its bottom.
+
+**One way to open a chat.** A chat always opens in the dashboard's **Chats** tab, where **Open as preview** and **Open as Markdown source** sit above it. The setting `axyomeLite.openChatIn` is removed; a value you set is ignored.
+
 ## 0.4.4
 
 **One list of chats.** The **Chats** view under the dashboard repeated the dashboard's **Chats** tab, so it is now hidden by default. The tab lists every chat, filters by title, project, assistant and date, and opens each chat with **Export…**, **Copy** and **Open as Markdown source** above it. **Show my chats** opens that tab. To browse by assistant and project, show the **Chats** view again from the **…** menu of the Axyome Lite sidebar. If you already show it, it stays.

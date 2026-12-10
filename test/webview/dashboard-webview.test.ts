@@ -332,7 +332,7 @@ describe('0.4.2: version, narrow charts, partial Home, welcome, XM lines, Copy i
     const narrowBlock = (): string => { const c = cssText(); const i = c.indexOf('@media (max-width: 519px) {'); return c.slice(i, c.indexOf('\n}', i)); };
     const baseCss = (): string => { const c = cssText(); return c.slice(0, c.indexOf('@media (max-width: 519px) {')); };
 
-    it('NX-T1 renderShell: the header and the footer read "Axyome Lite 0.4.2"; the footer has three public links (openLink), under every tab', () => {
+    it('NX-T1 renderShell: the footer reads "Axyome Lite 0.4.2" with three public links (openLink), under every tab; the page has no name of its own', () => {
         const { root, api } = mount(boot({ version: '0.4.2' }));
         const f = root.querySelector('.lite-footer');
         expect(f?.querySelector('.footer-version')?.textContent).toBe('Axyome Lite 0.4.2');
@@ -343,13 +343,14 @@ describe('0.4.2: version, narrow charts, partial Home, welcome, XM lines, Copy i
         const urls = api.posted.flatMap((m) => (m.command === 'openLink' ? [m.url] : []));
         expect(urls).toEqual(FOOTER_LINKS.map((l) => l[1]));
         expect(urls.every((u) => u.startsWith('https://github.com/axyome-ai/axyome-lite'))).toBe(true);
-        expect(root.querySelector('.hdr-name')?.textContent).toBe('Axyome Lite 0.4.2');
+        // 0.4.5: the sidebar's title carries the name and the version (as Axyome XM); the page has no name of its own.
+        expect(root.querySelector('.hdr-name')).toBeNull();
     });
 
     it('NX-T2 renderShell from an older host (no version): the footer says "Axyome Lite", and "undefined" appears nowhere', () => {
         const { root } = mount(boot());
         expect(root.querySelector('.footer-version')?.textContent).toBe('Axyome Lite');
-        expect(root.querySelector('.hdr-name')?.textContent).toBe('Axyome Lite');
+        expect(root.querySelector('.hdr-name')).toBeNull();
         expect(document.body.innerHTML).not.toContain('undefined');
     });
 

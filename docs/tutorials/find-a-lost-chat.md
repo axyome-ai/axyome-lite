@@ -17,15 +17,13 @@ The tab lists every chat of every project, newest first, grouped by day, even pr
 
 ![The Chats tab: every chat, newest first, grouped by day](../images/01-chats-view.png)
 
-Prefer to browse by assistant and project? Show the **Chats** view from the **…** menu of the Axyome Lite sidebar.
-Copilot chats started with no folder open are under **(no folder)** there.
+The chat button at the top of the dashboard brings you back to this tab from any other tab.
 
 ## 3. Open it
 
 Click the chat. It opens in the dashboard's Chats tab, formatted, with every message in order. Long chats load 50 turns
 at a time. To search the text of a long chat, click **Open as preview** above it and press `Ctrl+F` (`Cmd+F` on macOS)
-there. Prefer VS Code's Markdown preview? Set
-`axyomeLite.openChatIn` to `preview`. To see the text itself, click **Open as Markdown source** above the chat.
+there. To see the text itself, click **Open as Markdown source** above the chat.
 
 ![The chat opened in the Markdown preview](../images/04-copilot-chat-preview.png)
 

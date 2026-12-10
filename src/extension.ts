@@ -1,4 +1,4 @@
-/** Axyome Lite activation: Lite's sidebar (the dashboard view and the Chats tree), the status-bar item and the commands. */
+/** Axyome Lite activation: Lite's sidebar (one view, the dashboard), the status-bar item and the commands. The Chats tree's provider stays as the dashboard list's title cache. */
 // Type-only: the runtime module is loaded in activate(), so tests can inject the API (no vitest alias config).
 import type * as vscode from 'vscode';
 import * as fs from 'fs';
@@ -12,7 +12,7 @@ import { showWrappedPanel } from './vscode/wrapped-panel';
 import { ChatsTreeProvider, type ChatNode } from './vscode/chats-tree';
 import { ChatsPanel, type PanelDeps } from './vscode/chats-panel';
 import { DASHBOARD_VIEW, DashboardViewProvider } from './vscode/dashboard-view';
-import { copyChat, exportChat, openPreview, openSource, readSettings, type ActionDeps } from './vscode/actions';
+import { copyChat, exportChat, openSource, readSettings, type ActionDeps } from './vscode/actions';
 import { ConversationDocumentProvider, PREVIEW_SCHEME } from './vscode/preview';
 import { isXmInstalled, xmHandoff } from './vscode/xm-handoff';
 import { CACHE_FILE } from './usage/cache';
@@ -64,7 +64,7 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
         const s = readSettings(api);
         const list = (): Promise<Discovery> => discoverAll({ extraVsCodeUserDirs: s.extra, codexHomeSetting: s.codexHome });
         // PB-7: VS Code's own progress line on the Chats view while every store is listed.
-        discovery = api.window.withProgress ? await api.window.withProgress({ location: { viewId: 'axyomeLite.chats' } }, list) : await list();
+        discovery = api.window.withProgress ? await api.window.withProgress({ location: { viewId: DASHBOARD_VIEW } }, list) : await list();
         tree.setSessions(discovery.sessions);
         return discovery;
     };
@@ -100,14 +100,13 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
     const withRef = (fn: (ref: SessionRef) => Promise<unknown>) => async (arg: unknown): Promise<void> => {
         const d = await current();
         const ref = refOf(arg, d.sessions);
-        if (!ref) { void api.window.showWarningMessage('Axyome Lite: pick a conversation in the Chats view.'); return; }
+        if (!ref) { void api.window.showWarningMessage("Axyome Lite: open the chat from the dashboard's Chats tab."); return; }
         try { await fn(ref); } catch (e) {
             void api.window.showErrorMessage(`Axyome Lite: ${e instanceof LiteError ? e.message : (e as Error).message}`);
         }
     };
 
     context.subscriptions.push(
-        api.window.registerTreeDataProvider('axyomeLite.chats', tree),
         // SV-2, SV-3: the dashboard docked in Lite's own sidebar, as a webview view.
         api.window.registerWebviewViewProvider(DASHBOARD_VIEW, new DashboardViewProvider(panelDeps)),
         api.workspace.registerTextDocumentContentProvider(PREVIEW_SCHEME, docs),
@@ -125,10 +124,8 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
             await api.languages.setTextDocumentLanguage(doc, 'markdown');
             await api.window.showTextDocument(doc, { preview: true });
         }),
-        // A click on a chat: the dashboard's Chats tab, or VS Code's Markdown preview (setting axyomeLite.openChatIn).
-        api.commands.registerCommand('axyomeLite.openConversation', withRef(async (ref) => {
-            if (readSettings(api).openChatIn === 'panel') { await ChatsPanel.show(panelDeps, 'chats', ref.id); } else { await openPreview(actions, ref); }
-        })),
+        // A chat opens in the dashboard's Chats tab; "Open as preview" above it opens VS Code's Markdown preview.
+        api.commands.registerCommand('axyomeLite.openConversation', withRef(async (ref) => { await ChatsPanel.show(panelDeps, 'chats', ref.id); })),
         api.commands.registerCommand('axyomeLite.openConversationSource', withRef((ref) => openSource(actions, ref))),
         api.commands.registerCommand('axyomeLite.exportConversation', withRef((ref) => exportChat(actions, ref))),
         api.commands.registerCommand('axyomeLite.copyConversation', withRef((ref) => copyChat(actions, ref))),

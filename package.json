@@ -2,7 +2,7 @@
   "name": "axyome-lite",
   "displayName": "Axyome Lite — Claude Code Usage, Copilot Usage & Codex Usage Dashboard + Chat History",
   "description": "Your AI coding dashboard for Copilot, Claude Code and Codex: prompts, tokens per model, Copilot credits, Codex limits, an activity heatmap and the files your AI edited, in a status bar and a dashboard. Find, open and export every chat to Markdown. Local only, no account, open source.",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "publisher": "axyome-ai",
   "license": "MIT",
   "icon": "resources/icon-128.png",
@@ -74,7 +74,7 @@
       "activitybar": [
         {
           "id": "axyome-lite",
-          "title": "Axyome Lite",
+          "title": "Axyome Lite v0.4.5",
           "icon": "resources/axyome-lite-icon.svg"
         }
       ]
@@ -85,11 +85,6 @@
           "type": "webview",
           "id": "axyomeLite.dashboard",
           "name": "Dashboard"
-        },
-        {
-          "id": "axyomeLite.chats",
-          "name": "Chats",
-          "visibility": "hidden"
         }
       ]
     },
@@ -153,7 +148,7 @@
         "command": "axyomeLite.openChats",
         "title": "Open the Chats tab",
         "category": "Axyome Lite",
-        "icon": "$(preview)"
+        "icon": "$(comment-discussion)"
       },
       {
         "command": "axyomeLite.openConversationSource",
@@ -165,31 +160,11 @@
       "view/title": [
         {
           "command": "axyomeLite.openChats",
-          "when": "view == axyomeLite.chats",
+          "when": "view == axyomeLite.dashboard",
           "group": "navigation@0"
         },
         {
           "command": "axyomeLite.refresh",
-          "when": "view == axyomeLite.chats",
-          "group": "navigation@1"
-        },
-        {
-          "command": "axyomeLite.showDashboard",
-          "when": "view == axyomeLite.chats",
-          "group": "navigation@2"
-        },
-        {
-          "command": "axyomeLite.whereAreMyChats",
-          "when": "view == axyomeLite.chats",
-          "group": "navigation@3"
-        },
-        {
-          "command": "axyomeLite.searchAllChats",
-          "when": "view == axyomeLite.chats",
-          "group": "navigation@4"
-        },
-        {
-          "command": "axyomeLite.refresh",
           "when": "view == axyomeLite.dashboard",
           "group": "navigation@1"
         },
@@ -197,28 +172,6 @@
           "command": "axyomeLite.whereAreMyChats",
           "when": "view == axyomeLite.dashboard",
           "group": "navigation@3"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "axyomeLite.openConversation",
-          "when": "view == axyomeLite.chats && viewItem == conversation",
-          "group": "1_open@1"
-        },
-        {
-          "command": "axyomeLite.openConversationSource",
-          "when": "view == axyomeLite.chats && viewItem == conversation",
-          "group": "1_open@2"
-        },
-        {
-          "command": "axyomeLite.exportConversation",
-          "when": "view == axyomeLite.chats && viewItem == conversation",
-          "group": "1_open@3"
-        },
-        {
-          "command": "axyomeLite.copyConversation",
-          "when": "view == axyomeLite.chats && viewItem == conversation",
-          "group": "1_open@4"
         }
       ],
       "commandPalette": [
@@ -304,19 +257,6 @@
           ],
           "default": "today",
           "description": "What the Axyome Lite item in the status bar shows. A click opens the dashboard. It reads the chat files every 5 minutes (every 15 with axyomeLite.usage.cache off)."
-        },
-        "axyomeLite.openChatIn": {
-          "type": "string",
-          "enum": [
-            "panel",
-            "preview"
-          ],
-          "enumDescriptions": [
-            "The Chats tab of the dashboard, in the Axyome Lite sidebar: the chat list beside the formatted chat.",
-            "VS Code's Markdown preview."
-          ],
-          "default": "panel",
-          "description": "What a click on a chat in the Chats view opens."
         }
       }
     }

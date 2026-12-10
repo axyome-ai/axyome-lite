@@ -13,8 +13,8 @@ a date range.
 
 ![The Chats tab](images/01-chats-view.png)
 
-**Refresh** (↻, at the top of the dashboard) looks for new chats at once. Prefer a list by assistant and project? Show
-the **Chats** view from the **…** menu of the Axyome Lite sidebar.
+The chat button at the top of the dashboard opens this tab from any other tab, and **Refresh** (↻, beside it) looks for
+new chats at once.
 
 ## 2. See where your chats are kept
 
@@ -31,8 +31,8 @@ in the setting `axyomeLite.extraVsCodeUserDirs`. For Codex in a custom location,
 Click any chat. It opens in the dashboard's **Chats** tab, beside the list of every chat: a short header (assistant,
 project, start time, turns), then every message in order. Code blocks stay code blocks.
 
-To open chats as read-only Markdown pages in VS Code's preview instead, set `axyomeLite.openChatIn` to `preview`, or
-click **Open as preview** or **Open as Markdown source** above an open chat.
+To open a chat as a read-only Markdown page in VS Code's preview, click **Open as preview** or **Open as Markdown
+source** above it.
 
 ![A Copilot chat opened in the Markdown preview](images/04-copilot-chat-preview.png)
 
