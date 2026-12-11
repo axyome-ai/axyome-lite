@@ -116,6 +116,40 @@ npx axyome-lite wrapped                     your AI coding year as a picture
 
 `npx axyome-lite --help` lists every option.
 
+## Claude Code status line
+
+Your AI coding day at the bottom of every Claude Code terminal session:
+
+```text
+💬 42 · 1.2 M tok today · ctx 34% · Codex 37% (5-hour)
+```
+
+Today's prompts and tokens across Copilot, Claude Code and Codex, the context this session uses, and the Codex limit
+window closest to its limit when one is live. Each update prints the line at once from a small cache; a **~** at the
+end means the figures are more than 30 seconds old and today's chats are being read again in the background.
+
+Install the small `axyome-statusline` command and add it to `~/.claude/settings.json`:
+
+```sh
+npm install -g axyome-statusline
+```
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "axyome-statusline"
+  }
+}
+```
+
+The line shows when you run `claude` in a terminal, including VS Code's integrated terminal; the Claude Code chat
+panel in VS Code does not show status lines. On Windows, if `axyome-statusline` is not found or feels slow, call
+Node with the script's full path instead (see the package's README).
+
+`axyome-lite statusline` prints the same line. It reads only the chats changed today, shows counts only, and never
+changes your settings file. More: [axyome-statusline](axyome-statusline/README.md).
+
 ## Your AI coding year
 
 **Axyome Lite: My AI Coding Year** (or `npx axyome-lite wrapped`) makes one picture of your year: your chats per
@@ -133,6 +167,7 @@ Axyome Lite shows your usage and finds and exports chats. **[Axyome XM](https://
 - It makes **no network calls**, has **no telemetry** and needs **no account**.
 - It keeps no database and no log. The files it writes are the exports, pictures and reports you choose and, in the extension's own storage, one usage cache: counts per hour, model and tool for each chat file, and the paths of the files your assistants edited (for **AI › Files**), never chat text. Turn it off with `axyomeLite.usage.cache`; **Rebuild** on the dashboard deletes it and reads every chat again. VS Code also remembers whether the one-time Axyome XM tip was already shown.
 - The status bar item reads the chat files on your computer every 5 minutes (every 15 with the cache off). Set `axyomeLite.statusBar` to `off` to stop it.
+- The Claude Code status line (`axyome-statusline` or `axyome-lite statusline`) reads only the chats changed today, in a short background process, and keeps one cache file with their counts, never chat text, and a lock file while it reads, in your system's cache folder (`%LOCALAPPDATA%\axyome-lite`, `~/Library/Caches/axyome-lite` or `~/.cache/axyome-lite`).
 
 ## Settings
 

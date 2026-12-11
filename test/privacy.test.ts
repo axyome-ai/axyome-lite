@@ -4,6 +4,7 @@ import * as path from 'path';
 import { pathToFileURL } from 'url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as os from 'os';
+import { spawnSync } from 'child_process';
 import { runCli } from '../src/cli';
 import { discoverAll } from '../src/locate';
 import { renderWrappedSvg } from '../src/render/wrapped-svg';
@@ -33,7 +34,44 @@ describe('privacy', () => {
         const ext = fs.readFileSync(path.join(ROOT, 'dist', 'extension.js'), 'utf8');
         expect(ext).toContain('acquireVsCodeApi');
         expect(ext).not.toMatch(/XMLHttpRequest|new WebSocket|EventSource|sendBeacon/);
+        // The axyome-statusline package's bundle: the same bans, and only these Node modules.
+        const sl = fs.readFileSync(path.join(ROOT, 'axyome-statusline', 'dist', 'cli.js'), 'utf8');
+        expect(sl.startsWith('#!/usr/bin/env node')).toBe(true);
+        expect(sl).not.toMatch(/require\("(?:node:)?(?:http|https|http2|net|tls|dns|dgram|undici)"\)/);
+        expect(sl).not.toMatch(/\bfetch\(|XMLHttpRequest|new WebSocket/);
+        expect(sl).not.toMatch(/sourceMappingURL/);
+        const slMods = [...new Set([...sl.matchAll(/require\("(?:node:)?([a-z_]+)"\)/g)].map((m) => m[1]))].sort();
+        expect(slMods).toEqual(['child_process', 'crypto', 'fs', 'os', 'path']); // child_process: the background refresh
     });
+
+    it('P-5 the built axyome-statusline in a fresh process: prints at once, refreshes in the background, then prints the figures', async () => {
+        const h = makeTmpHome();
+        const recent = Date.now() - 60_000;
+        for (const f of Object.values(h.files)) { fs.utimesSync(f, recent / 1000, recent / 1000); }
+        const cache = tmpDir();
+        const bin = path.join(ROOT, 'axyome-statusline', 'dist', 'cli.js');
+        const run = () => spawnSync(process.execPath, [bin], {
+            input: JSON.stringify({ context_window: { used_percentage: 34 } }),
+            env: { PATH: process.env.PATH, HOME: h.home, USERPROFILE: h.home, XDG_CACHE_HOME: cache, XDG_CONFIG_HOME: path.join(h.home, '.config') },
+            encoding: 'utf8',
+            timeout: 10_000,
+        });
+        const first = run();
+        expect(first.status).toBe(0);
+        expect(first.stderr).toBe('');
+        expect(first.stdout).toBe('💬 – tok today · ctx 34% ~\n');
+        // The detached refresh writes the cache with its refresh time.
+        const file = path.join(cache, 'axyome-lite', 'usage-cache-v1.json');
+        const until = Date.now() + 10_000;
+        const done = (): boolean => { try { return typeof (JSON.parse(fs.readFileSync(file, 'utf8')) as { refreshedAt?: unknown }).refreshedAt === 'string'; } catch { return false; } };
+        while (!done() && Date.now() < until) { await new Promise((r) => setTimeout(r, 100)); }
+        expect(done()).toBe(true);
+        const second = run();
+        expect(second.status).toBe(0);
+        expect(second.stdout).toMatch(/^💬 \d+ · \S+( \S)? tok( today)? · ctx 34%\n$/);
+        const v = spawnSync(process.execPath, [bin, '--version'], { encoding: 'utf8' });
+        expect(v.stdout).toBe(`${(JSON.parse(fs.readFileSync(path.join(ROOT, 'axyome-statusline', 'package.json'), 'utf8')) as { version: string }).version}\n`);
+    }, 20_000);
 
     it('P-2 no runtime dependencies', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> };

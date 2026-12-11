@@ -1,0 +1,38 @@
+{
+  "name": "axyome-statusline",
+  "version": "0.5.0",
+  "description": "A Claude Code status line with today's prompts and tokens across Copilot, Claude Code and Codex, the context used by the session and the live Codex limit. Counts only, local only, no account.",
+  "license": "MIT",
+  "homepage": "https://axyome.ai",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/axyome-ai/axyome-lite",
+    "directory": "axyome-statusline"
+  },
+  "bugs": {
+    "url": "https://github.com/axyome-ai/axyome-lite/issues"
+  },
+  "bin": {
+    "axyome-statusline": "dist/cli.js"
+  },
+  "files": [
+    "dist/cli.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "claude code",
+    "claude code statusline",
+    "statusline",
+    "status line",
+    "claude code usage",
+    "token usage",
+    "context window",
+    "copilot usage",
+    "codex usage",
+    "codex limits"
+  ]
+}

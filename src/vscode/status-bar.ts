@@ -5,10 +5,9 @@
  * `off` there is no item, no timer and no scan.
  */
 import type * as vscodeTypes from 'vscode';
-import { ASSISTANT_LABEL, ASSISTANTS, type Assistant } from '../model';
-import { aggregateUsage, type DayFigures } from '../usage/aggregate';
-import type { CodexLimits } from '../usage/codex-limits';
+import { ASSISTANT_LABEL, ASSISTANTS } from '../model';
 import { windowLabel } from '../usage/codex-limits';
+import { liveCodexWindow, statusFigures, todayTotal, type StatusFigures } from '../usage/status-figures';
 import type { FileSummary, UsageRef } from '../usage/summary';
 import type { UsageScan } from '../usage/worker';
 import { shortCount } from '../render/wrapped-svg';
@@ -34,29 +33,11 @@ export function formatProgressText(p: ScanProgress): string {
     return `$(sync~spin) ${Math.round(p.done).toLocaleString('en-US')}/${Math.round(p.total).toLocaleString('en-US')}`;
 }
 
-export interface StatusFigures {
-    todayBy: Record<Assistant, DayFigures>;
-    codexLimits?: CodexLimits;
-    now: number;
-}
+/** The figures and the Codex window moved to `usage/status-figures` (no `vscode` import); re-exported here. */
+export { liveCodexWindow, statusFigures, type StatusFigures };
 
 export function modeOf(v: unknown): StatusMode {
     return STATUS_MODES.includes(v as StatusMode) ? v as StatusMode : 'today';
-}
-
-/** The figures the item shows, from the scan's summaries. */
-export function statusFigures(files: readonly FileSummary[], now: number, offsetMin?: number): StatusFigures {
-    const d = aggregateUsage(files, { period: 'today', now, offsetMin });
-    return { todayBy: d.home.todayBy, ...(d.codexLimits ? { codexLimits: d.codexLimits } : {}), now };
-}
-
-const sum = (f: StatusFigures, k: 'prompts' | 'tokens'): number => ASSISTANTS.reduce((n, a) => n + f.todayBy[a][k], 0);
-
-/** The highest Codex window that has not reset yet. */
-export function liveCodexWindow(l: CodexLimits | undefined, now: number): { minutes: number; usedPercent: number; resetsAt: string } | undefined {
-    if (!l) { return undefined; }
-    const live = l.windows.filter((w) => Date.parse(w.resetsAt) > now);
-    return live.sort((a, b) => b.usedPercent - a.usedPercent)[0];
 }
 
 /** "💬 42 · 1.2 M tok", or "Codex 37 % (5-hour)" in mode `codex` when a window is live. */
@@ -65,7 +46,7 @@ export function formatStatusText(mode: StatusMode, f: StatusFigures): string {
         const w = liveCodexWindow(f.codexLimits, f.now);
         if (w) { return `Codex ${Math.round(w.usedPercent)} % (${windowLabel(w.minutes)})`; }
     }
-    return `💬 ${sum(f, 'prompts')} · ${shortCount(sum(f, 'tokens'))} tok`;
+    return `💬 ${todayTotal(f, 'prompts')} · ${shortCount(todayTotal(f, 'tokens'))} tok`;
 }
 
 const credits = (c: number | null): string => (c === null ? '' : ` · ${Math.round(c * 100) / 100} credits`);

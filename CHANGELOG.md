@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+**Your AI coding day in Claude Code's status line.** The new command `axyome-lite statusline`, and the small package `axyome-statusline` that does only that, print one line for the bottom of every Claude Code session: today's prompts and tokens across Copilot, Claude Code and Codex, the context this session uses, and the live Codex limit, for example `💬 42 · 1.2 M tok today · ctx 34% · Codex 37% (5-hour)`. It reads only the chats changed today, keeps a small cache of their counts in your system's cache folder, and never changes your Claude Code settings: `--print-settings` prints the lines to add. How: [Claude Code status line](https://github.com/axyome-ai/axyome-lite#claude-code-status-line).
+
+**Name.** The extension is now listed as "Claude Code Usage · Copilot Usage · Codex Usage — Axyome Lite".
+
 ## 0.4.6
 
 **A 2-minute demo.** The README links to a short video of Axyome Lite in VS Code, recorded with demo data: [Watch the 2-minute demo](https://www.youtube.com/watch?v=b8NZevLmKl4). Nothing else changed.

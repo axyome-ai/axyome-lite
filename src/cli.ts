@@ -1,5 +1,5 @@
 /**
- * `axyome-lite where | list | export | stats | usage | report | card | wrapped`.
+ * `axyome-lite where | list | export | stats | usage | report | card | wrapped | statusline`.
  * Exit codes: 0 ok · 1 usage · 2 not found · 3 unreadable / unsupported / too large · 4 refused.
  */
 import * as fs from 'fs';
@@ -24,6 +24,7 @@ import { chatsAtRisk, readCleanupPeriod } from './usage/retention';
 import { scanUsage, usageRefs, type ScanProgress } from './usage/scan';
 import { cliProgressBar } from './render/progress-text';
 import { formatTokens } from './vscode/dashboard';
+import { nodeProcess, statuslineMain, type StatuslineProcess } from './statusline/main';
 
 declare const __LITE_VERSION__: string | undefined;
 export const VERSION = typeof __LITE_VERSION__ === 'string' ? __LITE_VERSION__ : '0.0.0-dev';
@@ -39,6 +40,8 @@ export interface CliIo {
     errIsTTY?: boolean;
     /** The clock for the progress line (tests). */
     clock?: () => number;
+    /** `statusline`: stdin, environment and home (tests); this process when absent. */
+    statusline?: StatuslineProcess;
 }
 
 /** CLI_PROGRESS_EVERY_MS: the line is redrawn at most this often, and once at the end before it is cleared. */
@@ -79,6 +82,10 @@ const HELP = `axyome-lite ${'{version}'}: find, open and export your Copilot, Cl
                                                   a picture of the period with counts only (SVG + a page to save a PNG)
   axyome-lite wrapped [--year YYYY] [-o dir] [--json] [--force]
                                                   your AI coding year as a picture (SVG + a page to save a PNG)
+  axyome-lite statusline [--print-settings] [--no-color]
+                                                  one line for Claude Code's status line: today's prompts and tokens,
+                                                  context used, the live Codex limit (reads Claude Code's JSON on stdin;
+                                                  today's chats are read again in the background)
 
 Local only: no network, no account, nothing stored. Search every chat, replay any day and give your
 assistant a memory: Axyome XM, https://marketplace.visualstudio.com/items?itemName=axyome-ai.axyome-ai-xm
@@ -156,6 +163,8 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     const cmd = args.shift();
     if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') { io.out(HELP.replace('{version}', VERSION)); return cmd ? 0 : 1; }
     if (cmd === '--version' || cmd === '-v') { io.out(`${VERSION}\n`); return 0; }
+    // Always exit 0, with one line on stdout: Claude Code blanks the status line on any other code.
+    if (cmd === 'statusline') { return statuslineMain('axyome-lite statusline', args, io.statusline ?? { ...nodeProcess(['statusline', '--refresh']), out: io.out, err: io.err }); }
     const json = flag(args, '--json');
     try {
         if (cmd === 'where') {

@@ -50,8 +50,15 @@ describe('public text', () => {
     });
 
     it('T-3 manifest: engine floor, publisher, licence, no runtime deps', () => {
-        const pkg = JSON.parse(read('package.json')) as { engines: { vscode: string }; publisher: string; license: string; name: string; keywords: string[] };
+        const pkg = JSON.parse(read('package.json')) as { engines: { vscode: string }; publisher: string; license: string; name: string; keywords: string[]; displayName: string };
         expect(pkg.engines.vscode).toBe('^1.90.0');
+        // LT-1/LT-2 (0.5.0): the listing title leads with the three usage phrases, the brand last.
+        expect(pkg.displayName).toBe('Claude Code Usage \u00b7 Copilot Usage \u00b7 Codex Usage \u2014 Axyome Lite');
+        const at = (phrase: string): number => pkg.displayName.indexOf(phrase);
+        for (const phrase of ['Claude Code Usage', 'Copilot Usage', 'Codex Usage']) { expect(at(phrase)).toBeGreaterThanOrEqual(0); expect(at(phrase)).toBeLessThan(at('Axyome Lite')); }
+        expect(pkg.displayName.length).toBeLessThanOrEqual(61);
+        // LT-3: the history phrases left the title, so the keywords keep them.
+        for (const k of ['claude code usage', 'copilot usage', 'codex usage', 'chat history', 'copilot chat history', 'claude code history']) { expect(pkg.keywords).toContain(k); }
         expect(pkg.publisher).toBe('axyome-ai');
         expect(pkg.license).toBe('MIT');
         expect(pkg.name).toBe('axyome-lite');

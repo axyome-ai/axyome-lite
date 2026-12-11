@@ -11,7 +11,13 @@ import { HEAD_BYTES, SUMMARY_V, type FileSummary, type UsageRef } from './summar
 
 export const CACHE_FILE = 'usage-cache-v1.json';
 
-export interface UsageCache { v: 2; savedAt: string; files: Record<string, FileSummary> }
+export interface UsageCache {
+    v: 2;
+    savedAt: string;
+    files: Record<string, FileSummary>;
+    /** The Claude Code status line: when its background refresh last read every file changed today (ISO). */
+    refreshedAt?: string;
+}
 /** Cache versions written by earlier releases: read as `upgraded`, never as bad. */
 export const OLDER_CACHE_V: readonly number[] = [1];
 
