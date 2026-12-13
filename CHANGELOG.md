@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+**Name.** "Chat History" is back in the name the extension is listed under: "Claude Code Usage · Copilot Usage · Codex Usage & Chat History — Axyome Lite". Nothing else changed.
+
 ## 0.5.0
 
 **Your AI coding day in Claude Code's status line.** The new command `axyome-lite statusline`, and the small package `axyome-statusline` that does only that, print one line for the bottom of every Claude Code session: today's prompts and tokens across Copilot, Claude Code and Codex, the context this session uses, and the live Codex limit, for example `💬 42 · 1.2 M tok today · ctx 34% · Codex 37% (5-hour)`. It reads only the chats changed today, keeps a small cache of their counts in your system's cache folder, and never changes your Claude Code settings: `--print-settings` prints the lines to add. How: [Claude Code status line](https://github.com/axyome-ai/axyome-lite#claude-code-status-line).
