@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+**Name.** The extension is now listed as "Claude Code History & Codex Usage — Axyome Lite". It still reads Copilot, Claude Code and Codex. Nothing else changed.
+
 ## 0.5.1
 
 **Name.** "Chat History" is back in the name the extension is listed under: "Claude Code Usage · Copilot Usage · Codex Usage & Chat History — Axyome Lite". Nothing else changed.
