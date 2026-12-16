@@ -70,7 +70,7 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
         await provider.resolveWebviewView(view, { state: undefined }, { isCancellationRequested: false });
     };
     /** Status-bar items as created (LD-7): what the item shows, and whether it is shown or disposed. */
-    const statusItems: { id: string; alignment: number; priority: number | undefined; name?: string; text: string; tooltip?: string; command?: string; shown: boolean; disposed: boolean }[] = [];
+    const statusItems: { id: string; alignment: number; priority: number | undefined; name?: string; text: string; tooltip?: string; command?: string; backgroundColor?: { id: string }; shown: boolean; disposed: boolean }[] = [];
     const windowStateListeners: ((s: { focused: boolean }) => void)[] = [];
     /** window.withProgress runs (PB-*): the options and every report. `cancelAfterReports` presses Cancel. */
     const progressRuns: { options: { location: unknown; title?: string; cancellable?: boolean }; reports: { increment?: number; message?: string }[] }[] = [];
@@ -95,6 +95,7 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
         EventEmitter,
         TreeItem,
         ThemeIcon: class { constructor(readonly id: string) {} },
+        ThemeColor: class { constructor(readonly id: string) {} },
         TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
         ViewColumn: { Active: -1, One: 1 },
         StatusBarAlignment: { Left: 1, Right: 2 },
@@ -136,6 +137,7 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
                 const item = {
                     id, alignment, priority, text: '', shown: false, disposed: false,
                     name: undefined as string | undefined, tooltip: undefined as string | undefined, command: undefined as string | undefined,
+                    backgroundColor: undefined as { id: string } | undefined,
                     show: () => { item.shown = true; },
                     hide: () => { item.shown = false; },
                     dispose: () => { item.disposed = true; item.shown = false; },

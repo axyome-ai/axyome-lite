@@ -5,7 +5,7 @@ import { activate } from '../src/extension';
 import type { FileSummary, HourRow } from '../src/usage/summary';
 import type { UsageScan } from '../src/usage/worker';
 import {
-    FOCUS_MIN_GAP_MS, formatProgressText, formatStatusText, formatStatusTooltip, INTERVAL_MS, INTERVAL_NO_CACHE_MS, OPEN_DASHBOARD, PROGRESS_AFTER_MS, STARTUP_DELAY_MS,
+    DEFAULT_LIMIT_LEVELS, FOCUS_MIN_GAP_MS, formatProgressText, limitLevel, limitLevelsOf, formatStatusText, formatStatusTooltip, INTERVAL_MS, INTERVAL_NO_CACHE_MS, OPEN_DASHBOARD, PROGRESS_AFTER_MS, STARTUP_DELAY_MS,
     StatusBarController, statusFigures, type StatusFigures, type StatusMode,
 } from '../src/vscode/status-bar';
 import { createMemento, createVscodeMock } from './__mocks__/vscode';
@@ -50,9 +50,17 @@ const summaryOf = (assistant: FileSummary['assistant'], hours: HourRow[]): FileS
 
 function controller(mode: StatusMode, usage = fakeUsage(), cacheEnabled = true) {
     const m = createVscodeMock();
-    const c = new StatusBarController({ api: asApi(m), usage, refs: async () => [], mode: () => mode, cacheEnabled: () => cacheEnabled, now: () => Date.now(), offsetMin: 0 });
+    const c = new StatusBarController({ api: asApi(m), usage, refs: async () => [], mode: () => mode, cacheEnabled: () => cacheEnabled, levels: () => DEFAULT_LIMIT_LEVELS, now: () => Date.now(), offsetMin: 0 });
     return { m, c, usage };
 }
+
+/** A Codex chat whose 5-hour window is at `pct` %, live at NOW. */
+const codexAt = (pct: number): FileSummary => ({
+    ...summaryOf('codex', [row('2026-11-20T11', { prompts: 1 })]),
+    codexLimits: { at: '2026-11-20T11:00:00.000Z', windows: [{ minutes: 300, usedPercent: pct, resetsAt: '2026-11-20T14:00:00.000Z' }] },
+});
+const window5h = (pct: number) => ({ at: '2026-11-20T11:00:00.000Z', windows: [{ minutes: 300, usedPercent: pct, resetsAt: '2026-11-20T14:00:00.000Z' }] });
+const scanOf = (files: FileSummary[]): UsageScan => ({ files, read: 0, fromCache: files.length, savedAt: 0, aborted: false });
 
 describe('formatStatusText', () => {
     it('SB-1 mode today: "💬 42 · 1.2 M tok" over the three assistants', () => {
@@ -64,6 +72,48 @@ describe('formatStatusText', () => {
         expect(formatStatusText('codex', figures({ codexLimits: fiveHour }))).toBe('Codex 37 % (5-hour)');
         expect(formatStatusText('codex', figures())).toBe('💬 42 · 1.2 M tok');
         expect(formatStatusText('codex', figures({ codexLimits: fiveHour, now: Date.parse('2026-11-26T00:00:00Z') }))).toBe('💬 42 · 1.2 M tok');
+    });
+});
+
+describe('limitLevel and limitLevelsOf', () => {
+    it('no colour below the warning level', () => {
+        expect(limitLevel('codex', figures({ codexLimits: fiveHour }), DEFAULT_LIMIT_LEVELS)).toBe('none');
+    });
+
+    it('warning from exactly 70 % up to below 90 %', () => {
+        expect(limitLevel('codex', figures({ codexLimits: window5h(70) }), DEFAULT_LIMIT_LEVELS)).toBe('warning');
+        expect(limitLevel('codex', figures({ codexLimits: window5h(89.9) }), DEFAULT_LIMIT_LEVELS)).toBe('warning');
+        expect(limitLevel('codex', figures({ codexLimits: window5h(69.9) }), DEFAULT_LIMIT_LEVELS)).toBe('none');
+    });
+
+    it('error at 90 % and at 100 %', () => {
+        expect(limitLevel('codex', figures({ codexLimits: window5h(90) }), DEFAULT_LIMIT_LEVELS)).toBe('error');
+        expect(limitLevel('codex', figures({ codexLimits: window5h(100) }), DEFAULT_LIMIT_LEVELS)).toBe('error');
+    });
+
+    it('the highest live window decides; a window that has reset is ignored', () => {
+        const limits = { at: '2026-11-20T11:00:00.000Z', windows: [
+            { minutes: 10_080, usedPercent: 95, resetsAt: '2026-11-20T11:30:00.000Z' },
+            { minutes: 300, usedPercent: 75, resetsAt: '2026-11-20T14:00:00.000Z' },
+        ] };
+        expect(limitLevel('codex', figures({ codexLimits: limits }), DEFAULT_LIMIT_LEVELS)).toBe('warning');
+    });
+
+    it('mode today never colours the item', () => {
+        expect(limitLevel('today', figures({ codexLimits: window5h(95) }), DEFAULT_LIMIT_LEVELS)).toBe('none');
+        expect(limitLevel('off', figures({ codexLimits: window5h(95) }), DEFAULT_LIMIT_LEVELS)).toBe('none');
+    });
+
+    it('no Codex data: no colour', () => {
+        expect(limitLevel('codex', figures(), DEFAULT_LIMIT_LEVELS)).toBe('none');
+    });
+
+    it('settings: defaults for anything but a number, clamped to 1-100, error never below warning', () => {
+        expect(limitLevelsOf(undefined, 'x')).toEqual({ warningAt: 70, errorAt: 90 });
+        expect(limitLevelsOf(Number.NaN, null)).toEqual({ warningAt: 70, errorAt: 90 });
+        expect(limitLevelsOf(0, 150)).toEqual({ warningAt: 1, errorAt: 100 });
+        expect(limitLevelsOf(95, 80)).toEqual({ warningAt: 95, errorAt: 95 });
+        expect(limitLevel('codex', figures({ codexLimits: window5h(96) }), limitLevelsOf(95, 80))).toBe('error');
     });
 });
 
@@ -148,6 +198,36 @@ describe('StatusBarController', () => {
         c.dispose();
     });
 
+    it('the item turns to the error colour, then back to none when the window drops', async () => {
+        const { m, c, usage } = controller('codex', fakeUsage([codexAt(92)]));
+        c.start();
+        await vi.advanceTimersByTimeAsync(STARTUP_DELAY_MS);
+        const item = m.statusItems[0];
+        expect(item.text).toBe('Codex 92 % (5-hour)');
+        expect(item.backgroundColor?.id).toBe('statusBarItem.errorBackground');
+        usage.announce(scanOf([codexAt(40)]));
+        expect(item.text).toBe('Codex 40 % (5-hour)');
+        expect(item.backgroundColor).toBeUndefined();
+        c.dispose();
+    });
+
+    it('the item takes the warning colour at 75 %', async () => {
+        const { m, c } = controller('codex', fakeUsage([codexAt(75)]));
+        c.start();
+        await vi.advanceTimersByTimeAsync(STARTUP_DELAY_MS);
+        expect(m.statusItems[0].backgroundColor?.id).toBe('statusBarItem.warningBackground');
+        c.dispose();
+    });
+
+    it('mode today: no colour even when a Codex window is at 95 %', async () => {
+        const { m, c } = controller('today', fakeUsage([codexAt(95)]));
+        c.start();
+        await vi.advanceTimersByTimeAsync(STARTUP_DELAY_MS);
+        expect(m.statusItems[0].text).toBe('💬 1 · 0 tok');
+        expect(m.statusItems[0].backgroundColor).toBeUndefined();
+        c.dispose();
+    });
+
     it('statusFigures takes today per assistant from the summaries', () => {
         const f = statusFigures([summaryOf('copilot', [row('2026-11-20T09', { prompts: 3, input: 100, credits: 1.25, creditRequests: 1 }), row('2026-11-19T09', { prompts: 9 })])], NOW, 0);
         expect(f.todayBy.copilot).toEqual({ prompts: 3, tokens: 100, credits: 1.25 });
@@ -171,6 +251,12 @@ describe('activate', () => {
         m.fireConfigChange('axyomeLite.statusBar');
         expect(m.statusItems).toHaveLength(2);
         expect(m.statusItems[0].disposed).toBe(true);
+        // So does a change of either colour level.
+        m.fireConfigChange('axyomeLite.codexLimitWarning');
+        expect(m.statusItems).toHaveLength(3);
+        m.fireConfigChange('axyomeLite.codexLimitError');
+        expect(m.statusItems).toHaveLength(4);
+        expect(m.statusItems[2].disposed).toBe(true);
         for (const s of c.subscriptions) { s.dispose(); }
 
         const off = createVscodeMock({ config: { 'axyomeLite.statusBar': 'off' } });
@@ -218,5 +304,28 @@ describe('StatusBarController progress (PB-4)', () => {
         expect(item.text).toBe('💬 4 · 1.5 K tok');
         c.stop();
         expect(usage.watchers).toHaveLength(0);
+    });
+
+    it('a scan in progress keeps the colour of the Codex limit', async () => {
+        const usage = Object.assign(fakeUsage([codexAt(92)]), {
+            watchers: [] as ((p: { done: number; total: number; fromCache: number }) => void)[],
+            startedAt: undefined as number | undefined,
+            onDidProgress(w: (p: { done: number; total: number; fromCache: number }) => void) { usage.watchers.push(w); return { dispose: () => { usage.watchers.splice(usage.watchers.indexOf(w), 1); } }; },
+            tick(p: { done: number; total: number; fromCache: number }) { for (const w of usage.watchers) { w(p); } },
+        });
+        const { m, c } = controller('codex', usage);
+        c.start();
+        await vi.advanceTimersByTimeAsync(STARTUP_DELAY_MS);
+        const item = m.statusItems[0];
+        expect(item.backgroundColor?.id).toBe('statusBarItem.errorBackground');
+        usage.startedAt = Date.now();
+        await vi.advanceTimersByTimeAsync(PROGRESS_AFTER_MS);
+        usage.tick({ done: 312, total: 1231, fromCache: 0 });
+        expect(item.text).toBe('$(sync~spin) 312/1,231');
+        expect(item.backgroundColor?.id).toBe('statusBarItem.errorBackground');
+        usage.tick({ done: 1231, total: 1231, fromCache: 0 });
+        expect(item.text).toBe('Codex 92 % (5-hour)');
+        expect(item.backgroundColor?.id).toBe('statusBarItem.errorBackground');
+        c.stop();
     });
 });

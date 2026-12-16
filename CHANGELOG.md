@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+**The Codex limit in colour.** With `axyomeLite.statusBar` set to `codex`, the status bar item turns yellow at 70 % of a Codex limit and red at 90 %, so you see a limit coming before you hit it. Change the two levels with `axyomeLite.codexLimitWarning` and `axyomeLite.codexLimitError` (1 to 100). The default `today` item does not change colour.
+
 ## 0.5.2
 
 **Name.** The extension is now listed as "Claude Code History & Codex Usage — Axyome Lite". It still reads Copilot, Claude Code and Codex. Nothing else changed.

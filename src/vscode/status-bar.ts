@@ -49,6 +49,34 @@ export function formatStatusText(mode: StatusMode, f: StatusFigures): string {
     return `💬 ${todayTotal(f, 'prompts')} · ${shortCount(todayTotal(f, 'tokens'))} tok`;
 }
 
+/** How full the Codex limit shown in the item is: no colour, the warning colour or the error colour. */
+export type LimitLevel = 'none' | 'warning' | 'error';
+/** The percentages at which the item turns to the warning and the error colour (settings codexLimitWarning, codexLimitError). */
+export interface LimitLevels { warningAt: number; errorAt: number }
+export const DEFAULT_LIMIT_LEVELS: LimitLevels = { warningAt: 70, errorAt: 90 };
+/** The only two background colours VS Code allows on a status bar item. */
+export const LIMIT_COLOR: Record<Exclude<LimitLevel, 'none'>, string> = {
+    warning: 'statusBarItem.warningBackground',
+    error: 'statusBarItem.errorBackground',
+};
+
+const percent = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(100, Math.max(1, v)) : fallback);
+
+/** The two settings, each a number from 1 to 100 (anything else gives the default); the error level is never below the warning level. */
+export function limitLevelsOf(warning: unknown, error: unknown): LimitLevels {
+    const warningAt = percent(warning, DEFAULT_LIMIT_LEVELS.warningAt);
+    return { warningAt, errorAt: Math.max(warningAt, percent(error, DEFAULT_LIMIT_LEVELS.errorAt)) };
+}
+
+/** The colour level of the item: only in mode `codex`, from the same live window the text shows. */
+export function limitLevel(mode: StatusMode, f: StatusFigures, levels: LimitLevels): LimitLevel {
+    if (mode !== 'codex') { return 'none'; }
+    const w = liveCodexWindow(f.codexLimits, f.now);
+    if (!w) { return 'none'; }
+    if (w.usedPercent >= levels.errorAt) { return 'error'; }
+    return w.usedPercent >= levels.warningAt ? 'warning' : 'none';
+}
+
 const credits = (c: number | null): string => (c === null ? '' : ` · ${Math.round(c * 100) / 100} credits`);
 
 /** One line per assistant with activity today, the live Codex limit, and the click hint. */
@@ -84,6 +112,8 @@ export interface StatusBarDeps {
     refs: () => Promise<UsageRef[]>;
     mode: () => StatusMode;
     cacheEnabled?: () => boolean;
+    /** The colour levels of the Codex limit; absent: DEFAULT_LIMIT_LEVELS. */
+    levels?: () => LimitLevels;
     now?: () => number;
     offsetMin?: number;
     log?: (line: string) => void;
@@ -169,6 +199,8 @@ export class StatusBarController {
         const f = statusFigures(files, this.now(), this.deps.offsetMin);
         this.item.text = formatStatusText(this.mode, f);
         this.item.tooltip = formatStatusTooltip(f);
+        const level = limitLevel(this.mode, f, this.deps.levels?.() ?? DEFAULT_LIMIT_LEVELS);
+        this.item.backgroundColor = level === 'none' ? undefined : new this.deps.api.ThemeColor(LIMIT_COLOR[level]);
     }
 
     stop(): void {

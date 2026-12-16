@@ -2,7 +2,7 @@
   "name": "axyome-lite",
   "displayName": "Claude Code History & Codex Usage — Axyome Lite",
   "description": "Your AI coding dashboard for Copilot, Claude Code and Codex: prompts, tokens per model, Copilot credits, Codex limits, an activity heatmap and the files your AI edited, in a status bar and a dashboard. Find, open and export every chat to Markdown. Local only, no account, open source.",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "publisher": "axyome-ai",
   "license": "MIT",
   "icon": "resources/icon-128.png",
@@ -74,7 +74,7 @@
       "activitybar": [
         {
           "id": "axyome-lite",
-          "title": "Axyome Lite v0.5.2",
+          "title": "Axyome Lite v0.5.3",
           "icon": "resources/axyome-lite-icon.svg"
         }
       ]
@@ -257,6 +257,20 @@
           ],
           "default": "today",
           "description": "What the Axyome Lite item in the status bar shows. A click opens the dashboard. It reads the chat files every 5 minutes (every 15 with axyomeLite.usage.cache off)."
+        },
+        "axyomeLite.codexLimitWarning": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 70,
+          "description": "With the status bar set to codex: the item turns to the warning colour when a Codex limit window reaches this percentage."
+        },
+        "axyomeLite.codexLimitError": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 90,
+          "description": "With the status bar set to codex: the item turns to the error colour when a Codex limit window reaches this percentage."
         }
       }
     }

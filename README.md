@@ -55,7 +55,8 @@ Every chart can be shown as a table.
 ![The status bar item and its tooltip: today's prompts and tokens per assistant, Copilot credits and the Codex limit](docs/images/11-status-bar.png)
 
 The status bar shows today's prompts and tokens; hover for each assistant. Set `axyomeLite.statusBar` to `codex` to show
-your Codex limit there instead, or to `off`.
+your Codex limit there instead, or to `off`. With `codex`, the item turns yellow at 70 % of a limit and red at 90 %; change
+the two levels with `axyomeLite.codexLimitWarning` and `axyomeLite.codexLimitError`.
 
 **Share your month, with counts only**
 
@@ -174,6 +175,8 @@ Axyome Lite shows your usage and finds and exports chats. **[Axyome XM](https://
 | Setting | Default | What it does |
 |---|---|---|
 | `axyomeLite.statusBar` | `today` | What the status bar item shows: `today` (prompts and tokens), `codex` (your Codex limit), or `off` |
+| `axyomeLite.codexLimitWarning` | `70` | With `codex`: the percentage of a Codex limit at which the item turns to the warning colour |
+| `axyomeLite.codexLimitError` | `90` | With `codex`: the percentage at which it turns to the error colour |
 | `axyomeLite.dashboard.days` | `30` | Period the dashboard opens on: `0` today, `7`, `30` or `90` days, `-1` all time |
 | `axyomeLite.usage.cache` | `true` | Keep the usage cache (counts and edited-file paths, no chat text) so the dashboard opens without reading every chat again |
 | `axyomeLite.export.redactSecrets` | `true` | Replace secrets with `[REDACTED]` in previews, exports and copies |

@@ -19,7 +19,7 @@ import { CACHE_FILE } from './usage/cache';
 import { readCleanupPeriod } from './usage/retention';
 import { usageRefs } from './usage/scan';
 import { UsageService } from './usage/worker';
-import { modeOf, OPEN_DASHBOARD, StatusBarController } from './vscode/status-bar';
+import { limitLevelsOf, modeOf, OPEN_DASHBOARD, StatusBarController } from './vscode/status-bar';
 
 /** dist/usage-worker.js beside dist/extension.js; absent when running from source (the scan then runs in process). */
 export function workerPathFor(dir: string, exists: (p: string) => boolean = fs.existsSync): string | undefined {
@@ -164,6 +164,7 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
         { dispose: () => { usage?.abort(); log?.dispose(); } },
     );
     // LD-7: the status-bar item (setting axyomeLite.statusBar: today, codex, off). With `off`: no item, timer or scan.
+    // In mode codex the item takes the warning or error colour at axyomeLite.codexLimitWarning / codexLimitError.
     if (usage) {
         const status = new StatusBarController({
             api,
@@ -171,12 +172,13 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
             refs: async () => usageRefs(await current()),
             mode: () => modeOf(api.workspace.getConfiguration('axyomeLite').get<string>('statusBar', 'today')),
             cacheEnabled: () => api.workspace.getConfiguration('axyomeLite').get<boolean>('usage.cache', true),
+            levels: () => { const c = api.workspace.getConfiguration('axyomeLite'); return limitLevelsOf(c.get<number>('codexLimitWarning'), c.get<number>('codexLimitError')); },
             log: (line) => { log ??= api.window.createOutputChannel('Axyome Lite'); log.appendLine(line); },
         });
         status.start();
         context.subscriptions.push(
             status,
-            api.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('axyomeLite.statusBar') || e.affectsConfiguration('axyomeLite.usage.cache')) { status.start(); } }),
+            api.workspace.onDidChangeConfiguration((e) => { if (['axyomeLite.statusBar', 'axyomeLite.usage.cache', 'axyomeLite.codexLimitWarning', 'axyomeLite.codexLimitError'].some((k) => e.affectsConfiguration(k))) { status.start(); } }),
         );
     }
     void refresh();
