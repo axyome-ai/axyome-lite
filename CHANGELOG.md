@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4
+
+**Ask Copilot.** In Copilot's agent mode (VS Code 1.95 or later), Copilot can now ask Axyome Lite for your figures: tokens used today (`#liteUsage`), AI credits used this month (`#liteCredits`), and which chat was about a topic (`#liteChats`, by chat title and project, with a link that opens the chat in Axyome Lite). The three tools only read, and they give Copilot counts, titles and project names, never chat text. See **Ask Copilot** and **Privacy** in the README.
+
+**Copilot chats read correctly.** When VS Code rewrote part of a Copilot answer while it was being written, Axyome Lite could show the replaced parts as well, so some chats showed repeated thinking or tool calls. Copilot chats are now read the way VS Code itself rebuilds them.
+
 ## 0.5.3
 
 **The Codex limit in colour.** With `axyomeLite.statusBar` set to `codex`, the status bar item turns yellow at 70 % of a Codex limit and red at 90 %, so you see a limit coming before you hit it. Change the two levels with `axyomeLite.codexLimitWarning` and `axyomeLite.codexLimitError` (1 to 100). The default `today` item does not change colour.

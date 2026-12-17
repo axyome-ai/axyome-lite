@@ -2,7 +2,7 @@
   "name": "axyome-lite",
   "displayName": "Claude Code History & Codex Usage — Axyome Lite",
   "description": "Your AI coding dashboard for Copilot, Claude Code and Codex: prompts, tokens per model, Copilot credits, Codex limits, an activity heatmap and the files your AI edited, in a status bar and a dashboard. Find, open and export every chat to Markdown. Local only, no account, open source.",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "publisher": "axyome-ai",
   "license": "MIT",
   "icon": "resources/icon-128.png",
@@ -50,7 +50,9 @@
     "sessions",
     "markdown",
     "wrapped",
-    "year in review"
+    "year in review",
+    "language-model-tools",
+    "tools"
   ],
   "main": "./dist/extension.js",
   "bin": {
@@ -74,7 +76,7 @@
       "activitybar": [
         {
           "id": "axyome-lite",
-          "title": "Axyome Lite v0.5.3",
+          "title": "Axyome Lite v0.5.4",
           "icon": "resources/axyome-lite-icon.svg"
         }
       ]
@@ -193,6 +195,97 @@
         }
       ]
     },
+    "languageModelTools": [
+      {
+        "name": "axyome-lite_usage",
+        "toolReferenceName": "liteUsage",
+        "displayName": "Lite: AI usage",
+        "userDescription": "Prompts, tokens and credits for Copilot, Claude Code and Codex, from Axyome Lite",
+        "modelDescription": "Use when the user asks how much they used Copilot, Claude Code or Codex (prompts, tokens, AI credits, Codex limits), today or in the last 7 or 30 days. Figures come from the chat files on this computer.",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axyome-lite",
+          "usage"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "period": {
+              "type": "string",
+              "enum": [
+                "today",
+                "7",
+                "30"
+              ],
+              "default": "today",
+              "description": "today, the last 7 days or the last 30 days"
+            },
+            "assistant": {
+              "type": "string",
+              "enum": [
+                "copilot",
+                "claude",
+                "codex"
+              ],
+              "description": "Only this assistant; leave out for all three"
+            }
+          }
+        }
+      },
+      {
+        "name": "axyome-lite_credits",
+        "toolReferenceName": "liteCredits",
+        "displayName": "Lite: Copilot credits this month",
+        "userDescription": "Copilot AI credits per day this month, from Axyome Lite",
+        "modelDescription": "Use when the user asks how many Copilot AI credits (premium requests) they used this month, or on which day. Gives the credits per day of this calendar month and the total, from the chat files on this computer.",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axyome-lite",
+          "usage"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      {
+        "name": "axyome-lite_find_chats",
+        "toolReferenceName": "liteChats",
+        "displayName": "Lite: find a chat",
+        "userDescription": "Find a past chat by title or project, from Axyome Lite",
+        "modelDescription": "Use when the user looks for a past Copilot, Claude Code or Codex chat by a word of its title or its project folder. Returns titles, projects, last dates and a link that opens each chat in Axyome Lite; it does not search inside chat text.",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axyome-lite",
+          "usage"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Words that must all appear in the chat's title or project"
+            },
+            "assistant": {
+              "type": "string",
+              "enum": [
+                "copilot",
+                "claude",
+                "codex"
+              ],
+              "description": "Only this assistant"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 10,
+              "description": "How many chats to list"
+            }
+          }
+        }
+      }
+    ],
     "configuration": {
       "title": "Axyome Lite",
       "properties": {

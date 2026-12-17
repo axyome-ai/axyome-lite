@@ -254,6 +254,19 @@ describe('open a chat', () => {
         expect(provider.provideTextDocumentContent({ path: uri.slice('axyome-lite:'.length) } as vscodeTypes.Uri)).toBe(expected);
     });
 
+    it('X-8b a vscode:// open link (the #liteChats link, #410) runs openConversation with that chat ID; another link does nothing', async () => {
+        ChatsPanel.current = undefined;
+        const m = createVscodeMock();
+        activate(ctx() as unknown as vscodeTypes.ExtensionContext, asApi(m));
+        expect(m.uriHandlers).toHaveLength(1);
+        const opens = () => m.calls.filter((x) => x.name === 'commands.executeCommand' && x.args[0] === 'axyomeLite.openConversation');
+        await m.uriHandlers[0].handleUri({ path: '/other/claude:fx' });
+        expect(opens()).toHaveLength(0);
+        await m.uriHandlers[0].handleUri({ path: '/open/claude:fx' });
+        expect(opens().map((x) => x.args.slice(1))).toEqual([['claude:fx']]);
+        ChatsPanel.current = undefined;
+    });
+
     it('X-8 openConversation opens the dashboard\'s Chats tab on that chat; an old stored openChatIn "preview" is ignored', async () => {
         ChatsPanel.current = undefined;
         const m = createVscodeMock({ config: { 'axyomeLite.openChatIn': 'preview' } });

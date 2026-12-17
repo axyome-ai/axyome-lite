@@ -158,6 +158,16 @@ assistant, the days you chatted, your longest streak, your busiest month and day
 reported. It shows counts only, never a path, a chat title, a project or a name, and it is made on your computer.
 Save it as a PNG or an SVG. How: [Make your AI coding year card](docs/tutorials/ai-coding-wrapped.md).
 
+## Ask Copilot
+
+In Copilot's agent mode (VS Code 1.95 or later), Copilot can ask Axyome Lite for your figures. Try:
+
+- "How many tokens did I use today?" (or add `#liteUsage` to your question)
+- "How many AI credits have I used this month?" (`#liteCredits`)
+- "Which chat was about the login bug?" (`#liteChats`): it looks at chat titles and projects, and gives a link that opens each chat in Axyome Lite.
+
+The three tools only read. They give Copilot counts, or the titles and projects of the matching chats, never chat text.
+
 ## Want more? Axyome XM
 
 Axyome Lite shows your usage and finds and exports chats. **[Axyome XM](https://marketplace.visualstudio.com/items?itemName=axyome-ai.axyome-ai-xm)** remembers your whole coding history: it records your Copilot, Claude Code and Codex sessions, searches every chat, replays any coding day, shows your AI usage per model and per hour, and gives Copilot and Claude Code a memory of what you actually did. When Axyome XM is installed, **Search all chats** in Axyome Lite opens it.
@@ -166,6 +176,7 @@ Axyome Lite shows your usage and finds and exports chats. **[Axyome XM](https://
 
 - Axyome Lite only **reads** the chat files listed above. It never changes or deletes them.
 - It makes **no network calls**, has **no telemetry** and needs **no account**.
+- When Copilot calls one of Lite's tools, Lite gives it the counts, or the titles and projects of the matching chats, and Copilot sends them to its model like any tool result. Lite itself still makes no network call.
 - It keeps no database and no log. The files it writes are the exports, pictures and reports you choose and, in the extension's own storage, one usage cache: counts per hour, model and tool for each chat file, and the paths of the files your assistants edited (for **AI › Files**), never chat text. Turn it off with `axyomeLite.usage.cache`; **Rebuild** on the dashboard deletes it and reads every chat again. VS Code also remembers whether the one-time Axyome XM tip was already shown.
 - The status bar item reads the chat files on your computer every 5 minutes (every 15 with the cache off). Set `axyomeLite.statusBar` to `off` to stop it.
 - The Claude Code status line (`axyome-statusline` or `axyome-lite statusline`) reads only the chats changed today, in a short background process, and keeps one cache file with their counts, never chat text, and a lock file while it reads, in your system's cache folder (`%LOCALAPPDATA%\axyome-lite`, `~/Library/Caches/axyome-lite` or `~/.cache/axyome-lite`).

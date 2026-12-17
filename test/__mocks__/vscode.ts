@@ -6,7 +6,7 @@ import * as path from 'path';
 
 export interface Recorded { name: string; args: unknown[] }
 
-export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: string; openFolder?: string; config?: Record<string, unknown>; pick?: string; cancelAfterReports?: number } = {}) {
+export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: string; openFolder?: string; config?: Record<string, unknown>; pick?: string; cancelAfterReports?: number; lm?: boolean } = {}) {
     const calls: Recorded[] = [];
     const commands = new Map<string, (...a: unknown[]) => unknown>();
     const state = new Map<string, unknown>();
@@ -41,6 +41,7 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
 
     const panels: { html: string; disposeHandlers: (() => void)[]; revealed: number; messageHandlers: ((m: unknown) => void)[]; posted: unknown[]; options: unknown; viewType?: string; visible?: boolean; reloads?: number }[] = [];
     /** Webview view providers (SV-*), and the views they resolved: `<id>.focus` resolves or shows one. */
+    const uriHandlers: { handleUri(u: unknown): unknown }[] = [];
     const viewProviders = new Map<string, { resolveWebviewView(view: unknown, ctx: unknown, token: unknown): unknown }>();
     const views = new Map<string, (typeof panels)[number]>();
     const focusView = async (id: string): Promise<void> => {
@@ -75,6 +76,21 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
     /** window.withProgress runs (PB-*): the options and every report. `cancelAfterReports` presses Cancel. */
     const progressRuns: { options: { location: unknown; title?: string; cancellable?: boolean }; reports: { increment?: number; message?: string }[] }[] = [];
     const configListeners: ((e: { affectsConfiguration(s: string): boolean }) => void)[] = [];
+    /** Language-model tools (VS Code 1.95+), only with `lm: true`: without it the mock is VS Code 1.90, which has no `vscode.lm`. */
+    const lmTools = new Map<string, { invoke(o: unknown, t: unknown): Promise<unknown>; prepareInvocation?(o: unknown, t: unknown): unknown }>();
+    class LanguageModelTextPart { constructor(readonly value: string) {} }
+    class LanguageModelToolResult { constructor(readonly content: unknown[]) {} }
+    const lmApi = opts.lm ? {
+        lm: {
+            registerTool: (name: string, tool: { invoke(o: unknown, t: unknown): Promise<unknown> }) => {
+                calls.push({ name: 'lm.registerTool', args: [name] });
+                lmTools.set(name, tool);
+                return { dispose: () => { lmTools.delete(name); } };
+            },
+        },
+        LanguageModelTextPart,
+        LanguageModelToolResult,
+    } : {};
 
     const api = {
         calls,
@@ -82,10 +98,14 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
         globalStateMap: state,
         panels,
         views,
+        /** Handlers given to window.registerUriHandler (VS Code passes the link with its path decoded). */
+        uriHandlers,
         /** Hides a resolved view (the user switched to another sidebar): its page is gone until shown again. */
         hideView: (id: string): void => { const v = views.get(id); if (v) { v.visible = false; } },
         statusItems,
         progressRuns,
+        lmTools,
+        ...lmApi,
         ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
         /** Fires window.onDidChangeWindowState. */
         fireWindowState: (focused: boolean): void => { for (const l of [...windowStateListeners]) { l({ focused }); } },
@@ -112,10 +132,12 @@ export function createVscodeMock(opts: { xmInstalled?: boolean; saveTarget?: str
             },
         },
         env: {
+            uriScheme: 'vscode',
             openExternal: async (u: Uri): Promise<boolean> => { calls.push({ name: 'env.openExternal', args: [u.toString()] }); return true; },
             clipboard: { writeText: async (t: string): Promise<void> => { calls.push({ name: 'env.clipboard.writeText', args: [t] }); } },
         },
         window: {
+            registerUriHandler: (h: { handleUri(u: unknown): unknown }) => { calls.push({ name: 'window.registerUriHandler', args: [h] }); uriHandlers.push(h); return { dispose: () => undefined }; },
             registerTreeDataProvider: (id: string, p: unknown) => { calls.push({ name: 'window.registerTreeDataProvider', args: [id, p] }); return { dispose: () => undefined }; },
             registerWebviewViewProvider: (id: string, p: { resolveWebviewView(view: unknown, ctx: unknown, token: unknown): unknown }, options?: unknown) => {
                 calls.push({ name: 'window.registerWebviewViewProvider', args: [id, p, options] });

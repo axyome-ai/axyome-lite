@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, it } from 'vitest';
 import { LiteError } from '../src/model';
-import { readCopilotConversation } from '../src/read/copilot';
+import { parseCopilotSession, readCopilotConversation, sessionToConversation } from '../src/read/copilot';
 import { FIXTURES, tmpDir } from './helpers';
 
 const ref = (file: string) => ({ id: 'copilot:x', file, project: 'demo-repo' });
@@ -42,5 +42,22 @@ describe('readCopilotConversation', () => {
         fs.writeFileSync(f, '{"requests": [ {"message": ');
         await expect(readCopilotConversation(ref(f))).rejects.toMatchObject({ code: 'unreadable' });
         await expect(readCopilotConversation(ref(f))).rejects.toThrow(/unreadable/);
+    });
+
+    // COPILOT-JSONL-01 (#395): VS Code rewrites the tail of a reply with a push that carries `i` (cut the list back to
+    // i parts first). The vendored reconstructor used to ignore `i`, so the replaced text was shown twice.
+    it('L1 a .jsonl reply rewritten with a push index shows the replacement once and the replaced text not at all', () => {
+        const md = (value: string) => ({ value, supportThemeIcons: false, supportHtml: false });
+        const text = [
+            { kind: 0, v: { version: 3, creationDate: 1765900000000, requests: [] } },
+            { kind: 2, k: ['requests'], v: [{ requestId: 'r1', timestamp: 1765900001000, message: { text: 'Add a test for the loader.' }, response: [] }] },
+            { kind: 2, k: ['requests', 0, 'response'], v: [{ kind: 'prepareToolInvocation', toolName: 'copilot_readFile' }, { kind: 'thinking', value: 'Planning the test' }, md('I will add one test.')] },
+            { kind: 2, k: ['requests', 0, 'response'], v: [{ kind: 'thinking', value: 'Planning the test for the loader' }, md('I will add a test in loader.test.ts.')], i: 1 },
+            { kind: 2, k: ['requests', 0, 'response'], v: [md(' Done.')] },
+        ].map((p) => JSON.stringify(p)).join('\n') + '\n';
+        const c = sessionToConversation(parseCopilotSession(text, true), ref('x.jsonl'));
+        expect(c.turns.map((t) => t.role)).toEqual(['user', 'assistant']);
+        expect(c.turns[1].text).toBe('I will add a test in loader.test.ts. Done.');
+        expect(c.turns[1].text).not.toContain('I will add one test.');
     });
 });

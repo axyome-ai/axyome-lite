@@ -20,6 +20,7 @@ import { readCleanupPeriod } from './usage/retention';
 import { usageRefs } from './usage/scan';
 import { UsageService } from './usage/worker';
 import { limitLevelsOf, modeOf, OPEN_DASHBOARD, StatusBarController } from './vscode/status-bar';
+import { chatIdOfUri, registerLiteTools } from './vscode/lm-tools';
 
 /** dist/usage-worker.js beside dist/extension.js; absent when running from source (the scan then runs in process). */
 export function workerPathFor(dir: string, exists: (p: string) => boolean = fs.existsSync): string | undefined {
@@ -126,6 +127,8 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
         }),
         // A chat opens in the dashboard's Chats tab; "Open as preview" above it opens VS Code's Markdown preview.
         api.commands.registerCommand('axyomeLite.openConversation', withRef(async (ref) => { await ChatsPanel.show(panelDeps, 'chats', ref.id); })),
+        // #410: the chat links in Copilot's replies (#liteChats) are vscode://axyome-ai.axyome-lite/open/<id> links.
+        api.window.registerUriHandler({ handleUri: async (uri) => { const id = chatIdOfUri(uri); if (id) { await api.commands.executeCommand('axyomeLite.openConversation', id); } } }),
         api.commands.registerCommand('axyomeLite.openConversationSource', withRef((ref) => openSource(actions, ref))),
         api.commands.registerCommand('axyomeLite.exportConversation', withRef((ref) => exportChat(actions, ref))),
         api.commands.registerCommand('axyomeLite.copyConversation', withRef((ref) => copyChat(actions, ref))),
@@ -180,6 +183,15 @@ export function activate(context: vscode.ExtensionContext, api: typeof vscode = 
             status,
             api.workspace.onDidChangeConfiguration((e) => { if (['axyomeLite.statusBar', 'axyomeLite.usage.cache', 'axyomeLite.codexLimitWarning', 'axyomeLite.codexLimitError'].some((k) => e.affectsConfiguration(k))) { status.start(); } }),
         );
+        // Copilot agent-mode tools (VS Code 1.95+; none on older editors): usage, credits this month, find a chat by title.
+        context.subscriptions.push(...registerLiteTools(api, {
+            usage,
+            refs: async () => usageRefs(await current()),
+            current,
+            titleOf: (r) => tree.titleOf(r),
+            labelOf: (r) => tree.labelOf(r),
+            uriScheme: api.env.uriScheme,
+        }));
     }
     void refresh();
 }
