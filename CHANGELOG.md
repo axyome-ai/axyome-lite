@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5
+
+**Copilot chats read more strictly.** When a line of a Copilot chat file points at a place that is not part of the chat, Axyome Lite now skips that line and reads the rest of the chat as before. Nothing else changed.
+
 ## 0.5.4
 
 **Ask Copilot.** In Copilot's agent mode (VS Code 1.95 or later), Copilot can now ask Axyome Lite for your figures: tokens used today (`#liteUsage`), AI credits used this month (`#liteCredits`), and which chat was about a topic (`#liteChats`, by chat title and project, with a link that opens the chat in Axyome Lite). The three tools only read, and they give Copilot counts, titles and project names, never chat text. See **Ask Copilot** and **Privacy** in the README.
