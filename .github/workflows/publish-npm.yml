@@ -1,0 +1,150 @@
+# Publishes axyome-lite and axyome-statusline to npm, without a stored token (npm trusted publishing).
+#
+# The build job builds both packages from tag v<version> and stops unless each tarball's sha256 equals the one given
+# at dispatch (the checked release files). Only the publish job can request an identity token, and it never installs
+# dependencies. npm trusts this file by name for each package: owner axyome-ai, repository axyome-lite, workflow
+# publish-npm.yml, environment npm. Renaming any of them breaks publishing.
+#
+# A version already on npm is skipped, so running it again is safe.
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish, X.Y.Z (tag vX.Y.Z)'
+        required: true
+        type: string
+      lite_sha256:
+        description: 'sha256 of axyome-lite-X.Y.Z.tgz'
+        required: true
+        type: string
+      statusline_sha256:
+        description: 'sha256 of axyome-statusline-X.Y.Z.tgz'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  LITE_SHA256: ${{ inputs.lite_sha256 }}
+  STATUSLINE_SHA256: ${{ inputs.statusline_sha256 }}
+
+jobs:
+  build:
+    name: Build ${{ inputs.version }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check the inputs
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version '$VERSION'"; exit 1; }
+          for s in "$LITE_SHA256" "$STATUSLINE_SHA256"; do
+            [[ "$s" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::bad sha256 '$s'"; exit 1; }
+          done
+
+      - name: Checkout tag v${{ inputs.version }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ inputs.version }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.4' # the release files were reproduced with this Node and its npm
+
+      - name: Build and pack
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --pack-destination "$RUNNER_TEMP/pack"
+          (cd axyome-statusline && npm pack --pack-destination "$RUNNER_TEMP/pack")
+
+      - name: Check the tarballs
+        run: |
+          check() {
+            f="$RUNNER_TEMP/pack/$1-$VERSION.tgz"
+            [ -f "$f" ] || { echo "::error::$1-$VERSION.tgz was not built"; exit 1; }
+            got=$(sha256sum "$f" | cut -d ' ' -f 1)
+            [ "$got" = "$2" ] || { echo "::error::$1: built $got, expected $2"; exit 1; }
+            echo "ok  $1-$VERSION.tgz  $got"
+          }
+          check axyome-lite "$LITE_SHA256"
+          check axyome-statusline "$STATUSLINE_SHA256"
+
+      - name: Keep the tarballs for the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-tarballs
+          path: ${{ runner.temp }}/pack/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish ${{ inputs.version }}
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm
+    permissions:
+      id-token: write # the proof of identity npm exchanges for a short-lived publish credential
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.4'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Get the tarballs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-tarballs
+          path: pack
+
+      - name: Check them again
+        run: |
+          echo "$LITE_SHA256  pack/axyome-lite-$VERSION.tgz" > sums
+          echo "$STATUSLINE_SHA256  pack/axyome-statusline-$VERSION.tgz" >> sums
+          sha256sum -c sums
+
+      - name: Publish
+        run: |
+          for p in axyome-lite axyome-statusline; do
+            if [ "$(npm view "$p@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+              echo "$p@$VERSION is already on npm: skipped"
+              continue
+            fi
+            # npm 11.5.1 or later is required for trusted publishing; provenance is added automatically.
+            npx --yes npm@11.21.3 publish "pack/$p-$VERSION.tgz" --access public
+          done
+
+      - name: Read back from npm
+        run: |
+          for p in axyome-lite axyome-statusline; do
+            if [ "$p" = axyome-lite ]; then want=$LITE_SHA256; else want=$STATUSLINE_SHA256; fi
+            url=""
+            for i in $(seq 1 30); do
+              url=$(npm view "$p@$VERSION" dist.tarball 2>/dev/null) && [ -n "$url" ] && break
+              url=""
+              echo "$p@$VERSION: not listed yet ($i/30), next check in 10 s"
+              sleep 10
+            done
+            [ -n "$url" ] || { echo "::error::$p@$VERSION is not listed by npm after 5 min"; exit 1; }
+            curl -fsSL --retry 10 --retry-delay 20 --retry-all-errors -o served.tgz "$url"
+            got=$(sha256sum served.tgz | cut -d ' ' -f 1)
+            [ "$got" = "$want" ] || { echo "::error::$p: npm serves $got, accepted $want"; exit 1; }
+            prov=$(npm view "$p@$VERSION" dist.attestations.provenance.predicateType 2>/dev/null || true)
+            [ -n "$prov" ] || { echo "::error::$p@$VERSION has no provenance statement"; exit 1; }
+            echo "ok  $p@$VERSION  $got  provenance $prov"
+          done
