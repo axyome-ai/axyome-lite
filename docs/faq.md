@@ -6,6 +6,7 @@
 |---|---|---|---|
 | **GitHub Copilot** (VS Code) | `%APPDATA%\Code\User\workspaceStorage\<id>\chatSessions` | `~/Library/Application Support/Code/User/workspaceStorage/<id>/chatSessions` | `~/.config/Code/User/workspaceStorage/<id>/chatSessions` |
 | Copilot chats with no folder open | `…\Code\User\globalStorage\emptyWindowChatSessions` | same, under `Code/User/globalStorage` | same, under `Code/User/globalStorage` |
+| Copilot chats run by VS Code's agent host | `%USERPROFILE%\.copilot\session-state\<id>\events.jsonl` (or `$COPILOT_HOME`) | `~/.copilot/session-state/<id>/events.jsonl` | `~/.copilot/session-state/<id>/events.jsonl` |
 | **Claude Code** | `%USERPROFILE%\.claude\projects\<project>\<session>.jsonl` | `~/.claude/projects/<project>/<session>.jsonl` | `~/.claude/projects/<project>/<session>.jsonl` |
 | **Codex** | `%USERPROFILE%\.codex\sessions\YYYY\MM\DD\rollout-*.jsonl` (or `$CODEX_HOME`) | `~/.codex/sessions/…` | `~/.codex/sessions/…` |
 
@@ -42,7 +43,7 @@ Both are made on your computer and saved only where you choose. Nothing is uploa
 ## Where do the Copilot figures come from?
 
 From Copilot's own chat files. Recent Copilot chats record the tokens, the model and the credits of each request;
-older ones did not, and the Usage tab says how many chats in the period had credits. Copilot records no cache split,
+older ones did not, and the AI tab says how many chats in the period had credits. Copilot records no cache split,
 so its tokens show as input and output only. Claude Code and Codex figures are the ones they report in their own
 files.
 
@@ -71,6 +72,20 @@ Axyome Lite finds your Claude Code and Codex chats, and the Copilot chats of VS 
 ## A new chat does not appear
 
 Click **Refresh** (↻) at the top of the dashboard.
+
+## How do I see my AI usage in Claude Code's status line?
+
+Install `axyome-statusline` (`npm install -g axyome-statusline`) and add it to `~/.claude/settings.json`; the steps
+are in the [README](../README.md#claude-code-status-line). The line shows today's prompts and tokens across Copilot,
+Claude Code and Codex, the context the session uses and your Codex limit. It shows when you run `claude` in a
+terminal; the Claude Code chat panel in VS Code does not show status lines.
+
+## Can I ask Copilot about my usage?
+
+Yes, in Copilot's agent mode (VS Code 1.95 or later). Ask "How many tokens did I use today?" or add `#liteUsage` to
+your question; `#liteCredits` answers about Copilot credits this month, and `#liteChats` finds a chat by its title or
+project. These tools only read: they give Copilot counts, or the titles and projects of the matching chats, never
+chat text.
 
 ## My Claude Code subagent runs are not listed
 

@@ -4,6 +4,7 @@
   <p>
     <a href="https://marketplace.visualstudio.com/items?itemName=axyome-ai.axyome-lite"><img src="https://img.shields.io/badge/Install-VS%20Code%20Marketplace-007ACC?style=for-the-badge" alt="Install from the VS Code Marketplace" height="36" /></a>
     <a href="https://open-vsx.org/extension/axyome-ai/axyome-lite"><img src="https://img.shields.io/badge/Install-Open%20VSX-A60EE5?style=for-the-badge" alt="Install from Open VSX (Cursor, Windsurf, VSCodium)" height="36" /></a>
+    <a href="https://www.npmjs.com/package/axyome-lite"><img src="https://img.shields.io/badge/Install-npm-CB3837?style=for-the-badge" alt="Install the command line from npm" height="36" /></a>
   </p>
   <p>Free and open source · MIT licence · nothing sent anywhere</p>
 </div>
@@ -118,6 +119,9 @@ npx axyome-lite wrapped                     your AI coding year as a picture
 
 `npx axyome-lite --help` lists every option.
 
+The npm packages `axyome-lite` and `axyome-statusline` are published from this GitHub repository with provenance: npm
+shows the source and the build that made each version.
+
 ## Claude Code status line
 
 Your AI coding day at the bottom of every Claude Code terminal session:
@@ -125,6 +129,8 @@ Your AI coding day at the bottom of every Claude Code terminal session:
 ```text
 💬 42 · 1.2 M tok today · ctx 34% · Codex 37% (5-hour)
 ```
+
+![The status line in a terminal: today's prompts and tokens, the context the session uses and the Codex limit](docs/images/13-status-line.png)
 
 Today's prompts and tokens across Copilot, Claude Code and Codex, the context this session uses, and the Codex limit
 window closest to its limit when one is live. Each update prints the line at once from a small cache; a **~** at the
@@ -179,7 +185,7 @@ Axyome Lite shows your usage and finds and exports chats. **[Axyome XM](https://
 - For a Copilot chat run by VS Code's agent host, it also reads the `workspace.yaml` beside the chat, for the project folder and the app that wrote the chat. Chats that another Copilot app wrote in that folder are not read.
 - It makes **no network calls**, has **no telemetry** and needs **no account**.
 - When Copilot calls one of Lite's tools, Lite gives it the counts, or the titles and projects of the matching chats, and Copilot sends them to its model like any tool result. Lite itself still makes no network call.
-- It keeps no database and no log. The files it writes are the exports, pictures and reports you choose and, in the extension's own storage, one usage cache: counts per hour, model and tool for each chat file, and the paths of the files your assistants edited (for **AI › Files**), never chat text. Turn it off with `axyomeLite.usage.cache`; **Rebuild** on the dashboard deletes it and reads every chat again. VS Code also remembers whether the one-time Axyome XM tip was already shown.
+- It keeps no database and no log. The files it writes are the exports, pictures and reports you choose and, in the extension's own storage, one usage cache: counts per hour, model and tool for each chat file, and the paths of the files your assistants edited (for **AI › Files**), never chat text. Turn it off with `axyomeLite.usage.cache`; **Rebuild** on the dashboard deletes it and reads every chat again. VS Code also remembers whether the one-time welcome card was already shown.
 - The status bar item reads the chat files on your computer every 5 minutes (every 15 with the cache off). Set `axyomeLite.statusBar` to `off` to stop it.
 - The Claude Code status line (`axyome-statusline` or `axyome-lite statusline`) reads only the chats changed today, in a short background process, and keeps one cache file with their counts, never chat text, and a lock file while it reads, in your system's cache folder (`%LOCALAPPDATA%\axyome-lite`, `~/Library/Caches/axyome-lite` or `~/.cache/axyome-lite`).
 

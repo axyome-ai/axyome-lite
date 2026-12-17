@@ -21,10 +21,11 @@ axyome-lite --version
 axyome-lite where
 ```
 
-prints one line per assistant, with the number of chats, their size and the folder they are in:
+prints one line per assistant and chat folder, with the number of chats, their size and the folder they are in:
 
 ```text
 Copilot (Code): 6 chats, 0.0 MB  /home/dev/.config/Code/User
+Copilot (Code (agent host)): 2 chats, 0.0 MB  /home/dev/.copilot/session-state
 Claude Code: 10 chats, 0.0 MB  /home/dev/.claude/projects
 Codex: 4 chats, 0.0 MB  /home/dev/.codex
 ```
@@ -51,7 +52,7 @@ gives one entry per chat, newest first:
 }
 ```
 
-`id` is what `export` needs; `title` and `project` are the ones the Chats view shows. `--assistant copilot|claude|codex`
+`id` is what `export` needs; `title` and `project` are the ones the dashboard's Chats tab shows. `--assistant copilot|claude|codex`
 keeps one assistant only. Without `--json`, `list` prints one line per chat: ID, date, folder and title.
 
 ## 4. Export every chat

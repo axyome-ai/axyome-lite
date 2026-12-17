@@ -121,3 +121,43 @@ describe('public text: wrapped', () => {
         expect(section).toMatch(/never a path, a chat title, a project or a name/);
     });
 });
+
+/** 0.5.6: the docs describe this version, and every picture they show exists. */
+describe('public text: docs match 0.5.6', () => {
+    const docs = (): Array<[string, string]> => {
+        const out: Array<[string, string]> = [['README.md', read('README.md')]];
+        const walk = (dir: string): void => {
+            for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+                const rel = `${dir}/${e.name}`;
+                if (e.isDirectory()) { walk(rel); } else if (e.name.endsWith('.md')) { out.push([rel, read(rel)]); }
+            }
+        };
+        walk('docs');
+        return out;
+    };
+
+    it('PS3-1 no removed view or tab is named, and the FAQ covers agent-host chats, the status line and Ask Copilot', () => {
+        for (const [file, t] of docs()) {
+            expect(t, file).not.toMatch(/Chats\*\* section|Usage tab|the Chats view|keeps no database, cache or log|Axyome XM tip/);
+        }
+        const faq = read('docs/faq.md');
+        expect(faq).toContain('.copilot/session-state');
+        expect(faq).toContain('axyome-statusline');
+        expect(faq).toContain('#liteUsage');
+        const install = read('docs/install.md');
+        expect(install).toContain('npm install -g axyome-statusline');
+        expect(install).toMatch(/VS Code 1\.95 or later/);
+    });
+
+    it('PS3-2 every picture the README and the docs show exists, and every picture in docs/images is shown', () => {
+        const shown = new Set<string>();
+        for (const [file, t] of docs()) {
+            for (const m of t.matchAll(/\]\(((?:\.\.\/)*(?:docs\/)?images\/[\w.-]+\.png)\)/g)) {
+                const target = path.normalize(path.join(path.dirname(file), m[1]));
+                expect(fs.existsSync(path.join(ROOT, target)), `${file} -> ${m[1]}`).toBe(true);
+                shown.add(path.basename(target));
+            }
+        }
+        expect(fs.readdirSync(path.join(ROOT, 'docs', 'images')).filter((f) => f.endsWith('.png')).sort()).toEqual([...shown].sort());
+    });
+});

@@ -71,7 +71,7 @@ describe('public docs', () => {
     });
 
     it('DX-T2 screenshots are PNGs without text or EXIF metadata, at most 400 KB each', () => {
-        expect(IMAGES).toHaveLength(12);
+        expect(IMAGES).toHaveLength(13); // 0.5.6: 13-status-line.png
         for (const img of IMAGES) {
             const buf = fs.readFileSync(path.join(ROOT, img));
             expect(buf.length, img).toBeLessThanOrEqual(400 * 1024);

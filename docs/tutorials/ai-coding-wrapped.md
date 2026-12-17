@@ -9,7 +9,7 @@ streak? Axyome Lite makes one picture of your year that you can keep or share.
 ## 1. In VS Code
 
 Run **Axyome Lite: My AI Coding Year** from the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`), or click
-**My AI coding year** at the bottom of the Usage tab.
+**My AI coding year** at the bottom of the dashboard's Home tab.
 
 The card opens in a tab. Under it:
 
@@ -41,7 +41,7 @@ HTML file in your browser and click **Save PNG** to get the picture.
 - the days you chatted, and your longest run of days in a row;
 - your busiest month and your busiest day of the week;
 - the tokens Claude Code and Codex reported in their own files this year. The card counts no Copilot tokens: older
-  Copilot chats did not record them. The Usage tab shows the Copilot tokens and credits that were recorded.
+  Copilot chats did not record them. The dashboard's AI tab shows the Copilot tokens and credits that were recorded.
 
 A chat counts on the day it was last changed.
 

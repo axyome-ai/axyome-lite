@@ -9,7 +9,7 @@ Axyome Lite is free, needs no account and works offline. Pick the way that fits 
 
 Or open the [VS Code Marketplace page](https://marketplace.visualstudio.com/items?itemName=axyome-ai.axyome-lite).
 
-Axyome Lite needs VS Code 1.90 or later.
+Axyome Lite needs VS Code 1.90 or later. Asking Copilot for your figures (`#liteUsage`) needs VS Code 1.95 or later.
 
 ## Cursor, Windsurf, VSCodium and other editors that use Open VSX
 
@@ -43,19 +43,29 @@ npm install -g axyome-lite
 axyome-lite --help
 ```
 
+For your AI usage at the bottom of every Claude Code terminal session, install the status line too:
+
+```text
+npm install -g axyome-statusline
+```
+
+then add it to `~/.claude/settings.json` as shown in [Claude Code status line](../README.md#claude-code-status-line).
+
 ## Check that it works
 
 In VS Code, click the **Axyome Lite** icon in the activity bar, the bar of icons at the far left. The dashboard opens in
-the sidebar, with a **Chats** section under it. If it is empty, run **Axyome Lite: Where are my chats?** from the Command Palette (`Ctrl+Shift+P` or
+the sidebar, on its **Home** tab; its **Chats** tab lists every chat. If it shows no chat, run **Axyome Lite: Where are my chats?** from the Command Palette (`Ctrl+Shift+P` or
 `Cmd+Shift+P`): it lists every folder it checked.
 
 Next: [the first five minutes](onboarding.md).
 
 ## Uninstall
 
-Uninstall it from the Extensions view (or `npm uninstall -g axyome-lite` for the command line).
+Uninstall it from the Extensions view (or `npm uninstall -g axyome-lite axyome-statusline` for the command line).
 
-Axyome Lite keeps no database, cache or log, so there is nothing else to clean up. Your chats and the files you
-exported are never touched.
+Axyome Lite keeps no database and no log. Its usage cache is in the extension's own storage, which VS Code removes
+after you uninstall it and restart. The status line keeps one small cache file in your system's cache folder
+(`%LOCALAPPDATA%\axyome-lite`, `~/Library/Caches/axyome-lite` or `~/.cache/axyome-lite`); delete that folder if you
+stop using it. Your chats and the files you exported are never touched.
 
 — Axyome.ai Team
