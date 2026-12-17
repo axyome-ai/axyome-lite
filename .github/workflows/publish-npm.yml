@@ -126,7 +126,8 @@ jobs:
               continue
             fi
             # npm 11.5.1 or later is required for trusted publishing; provenance is added automatically.
-            npx --yes npm@11.21.3 publish "pack/$p-$VERSION.tgz" --access public
+            # "./" keeps npm from reading "pack/<file>" as a GitHub owner/repo shorthand.
+            npx --yes npm@11.21.3 publish "./pack/$p-$VERSION.tgz" --access public
           done
 
       - name: Read back from npm
