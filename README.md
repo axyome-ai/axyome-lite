@@ -75,6 +75,7 @@ Your AI assistants already keep every chat on your computer. They are just hard 
 |---|---|---|---|
 | **GitHub Copilot** (VS Code) | `%APPDATA%\Code\User\workspaceStorage\<id>\chatSessions` | `~/Library/Application Support/Code/User/workspaceStorage/<id>/chatSessions` | `~/.config/Code/User/workspaceStorage/<id>/chatSessions` |
 | Copilot chats with no folder open | `…\Code\User\globalStorage\emptyWindowChatSessions` | same, under `Code/User/globalStorage` | same, under `Code/User/globalStorage` |
+| Copilot chats run by VS Code's agent host | `%USERPROFILE%\.copilot\session-state\<id>\events.jsonl` (or `$COPILOT_HOME`) | `~/.copilot/session-state/<id>/events.jsonl` | `~/.copilot/session-state/<id>/events.jsonl` |
 | **Claude Code** | `%USERPROFILE%\.claude\projects\<project>\<session>.jsonl` | `~/.claude/projects/<project>/<session>.jsonl` | `~/.claude/projects/<project>/<session>.jsonl` |
 | **Codex** | `%USERPROFILE%\.codex\sessions\YYYY\MM\DD\rollout-*.jsonl` (or `$CODEX_HOME`) | `~/.codex/sessions/…` | `~/.codex/sessions/…` |
 
@@ -175,6 +176,7 @@ Axyome Lite shows your usage and finds and exports chats. **[Axyome XM](https://
 ## Privacy
 
 - Axyome Lite only **reads** the chat files listed above. It never changes or deletes them.
+- For a Copilot chat run by VS Code's agent host, it also reads the `workspace.yaml` beside the chat, for the project folder and the app that wrote the chat. Chats that another Copilot app wrote in that folder are not read.
 - It makes **no network calls**, has **no telemetry** and needs **no account**.
 - When Copilot calls one of Lite's tools, Lite gives it the counts, or the titles and projects of the matching chats, and Copilot sends them to its model like any tool result. Lite itself still makes no network call.
 - It keeps no database and no log. The files it writes are the exports, pictures and reports you choose and, in the extension's own storage, one usage cache: counts per hour, model and tool for each chat file, and the paths of the files your assistants edited (for **AI › Files**), never chat text. Turn it off with `axyomeLite.usage.cache`; **Rebuild** on the dashboard deletes it and reads every chat again. VS Code also remembers whether the one-time Axyome XM tip was already shown.
@@ -198,7 +200,7 @@ Axyome Lite shows your usage and finds and exports chats. **[Axyome XM](https://
 ## Limits
 
 - Copilot chats above 64 MB are listed but not opened, and the dashboard does not count them (it says how many). Axyome XM opens chats of any size.
-- Copilot credits appear only for chats where Copilot recorded them; older Copilot chats did not. Codex does not record whether a tool call failed.
+- Copilot credits appear only for chats where Copilot recorded them; older Copilot chats did not. For Copilot chats run by VS Code's agent host, the credits are the cost Copilot records for each request. Codex does not record whether a tool call failed.
 - **AI › Files** counts the file edits each assistant recorded in its chats (Claude Code's edit tools, Codex patches, Copilot's edits). A file changed by a terminal command is not counted.
 - Cursor's own chat panel keeps its chats in a different format and is not read.
 - Claude Code subagent transcripts are not listed separately.

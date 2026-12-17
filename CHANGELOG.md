@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.6
+
+**Copilot chats from VS Code's agent host.** When VS Code runs Copilot through its agent host, it keeps each chat in `~/.copilot/session-state` instead of its usual folder. Axyome Lite now finds those chats too: they appear in the Chats tab, open, export and search like any other chat, and their prompts, tokens per model and AI credits (as recorded by Copilot) count on the dashboard, in the status bar and in `#liteUsage` and `#liteCredits`. The Where tab shows the folder. Chats that another Copilot app wrote in that folder are not read; the Where tab says how many.
+
 ## 0.5.5
 
 **Copilot chats read more strictly.** When a line of a Copilot chat file points at a place that is not part of the chat, Axyome Lite now skips that line and reads the rest of the chat as before. Nothing else changed.

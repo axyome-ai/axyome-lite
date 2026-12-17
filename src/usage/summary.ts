@@ -11,6 +11,10 @@
  *                counts cached tokens inside input). Tool failures are null (V-UD7).
  *   Copilot      per request: promptTokens / completionTokens / copilotCredits / modelId, else result.metadata
  *                promptTokens / outputTokens / resolvedModel. No cache split. Tool failures are null.
+ *   Copilot agent host (#411, `<root>/<id>/events.jsonl`): prompts = user.message; requests, tokens per type and AI
+ *                credits = session.usage_record (copilotUsage.tokenDetails, totalNanoAiu / 1e9); tool calls =
+ *                tool.execution_start; edits = tool.execution_complete fileEdits. Shutdown and checkpoint totals are
+ *                not read (they repeat the usage records).
  * Prompts and tool calls sit on rows with model '' (no model); requests and tokens on rows with the model.
  * v2 (0.4.0, LD-6): `edits` counts the files each assistant edited per UTC hour (files-touched.ts). Paths and counts
  * only: never patch text or file content.
@@ -19,12 +23,14 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { MAX_WHOLE_FILE_BYTES, type Assistant } from '../model';
+import { isAgentHostFile } from '../locate/copilot-agent-host';
 import { parseCopilotSession } from '../read/copilot';
+import { parseAgentHostLines } from '../read/copilot-agent-host';
 import { extractPrompt, extractTokenUsage as ccTokenUsage, extractToolCalls, extractToolResults, parseLine } from '../xm-core/capture/claude-code-parser';
 import { newParseContext, parseRecords } from '../xm-core/capture/codex/codex-parser';
 import type { CodexTokenUsage } from '../xm-core/types/codex';
 import { latestRateLimits, type CodexLimits } from './codex-limits';
-import { editKey, editedPathsClaude, editedPathsCodex, editedPathsCopilot } from './files-touched';
+import { editKey, editedPathsClaude, editedPathsCodex, editedPathsCopilot, normalizeEditPath } from './files-touched';
 
 export const SUMMARY_V = 2;
 /** Bytes hashed at the start of a file to tell an appended file from a rewritten one. */
@@ -373,13 +379,18 @@ export function eachCopilotJsonRequest(buf: Buffer, onRequest: (r: unknown) => v
     return creationDate === undefined ? {} : { creationDate };
 }
 
+/** The summary of a file above MAX_WHOLE_FILE_BYTES: counted as skipped, nothing read. */
+function tooLarge(ref: UsageRef): FileSummary {
+    return { ...base(ref, Buffer.alloc(0)), offset: 0, hours: [], tools: {}, edits: {}, skipped: 'too-large', ...(ref.project ? { project: ref.project } : {}) };
+}
+
 /**
  * Copilot: `.jsonl` sessions are rebuilt whole (the vendored reconstructor replays patches); `.json` sessions are read
  * one request at a time (V-LD3). Above 64 MB the file is skipped.
  */
 export function summarizeCopilot(ref: UsageRef, io: SummaryIo = {}): FileSummary {
     if (ref.size > MAX_WHOLE_FILE_BYTES) {
-        return { ...base(ref, Buffer.alloc(0)), offset: 0, hours: [], tools: {}, edits: {}, skipped: 'too-large', ...(ref.project ? { project: ref.project } : {}) };
+        return tooLarge(ref);
     }
     const buf = (io.readFile ?? fs.readFileSync)(ref.file);
     const rows = new Rows(true);
@@ -425,6 +436,61 @@ export function summarizeCopilot(ref: UsageRef, io: SummaryIo = {}): FileSummary
         });
         created = head.creationDate;
         for (const r of pending) { onRequest(r); }
+    }
+    return {
+        ...base(ref, buf.subarray(0, Math.min(HEAD_BYTES, buf.length))),
+        offset: buf.length,
+        ...(ref.project ? { project: ref.project } : {}),
+        hours: rows.list(),
+        tools,
+        edits,
+    };
+}
+
+/** One AI credit = 1e9 nano-AIU of the agent host's accounting (about one US cent at list price). */
+export const NANO_AIU_PER_CREDIT = 1e9;
+/** The agent host's tokenType values and the row field each one adds to. */
+const TOKEN_FIELD = new Map<string, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>([['input', 'input'], ['output', 'output'], ['cache_read', 'cacheRead'], ['cache_write', 'cacheWrite']]);
+
+/** Copilot agent host (#411): the whole `events.jsonl` (largest seen 0.7 MB), summarised again whenever it changes. */
+export function summarizeCopilotAgentHost(ref: UsageRef, io: SummaryIo = {}): FileSummary {
+    if (ref.size > MAX_WHOLE_FILE_BYTES) {
+        return tooLarge(ref);
+    }
+    const buf = (io.readFile ?? fs.readFileSync)(ref.file);
+    const rows = new Rows(true);
+    const tools: Record<string, ToolStat> = {};
+    const edits: Record<string, number> = {};
+    for (const r of parseAgentHostLines(buf.toString('utf8')).records) {
+        const h = hourOf(r.timestamp);
+        if (!h) { continue; }
+        const d = r.data;
+        if (r.type === 'user.message') {
+            if (typeof d.content === 'string' && d.content.trim()) { rows.get(h, '').prompts += 1; }
+        } else if (r.type === 'session.usage_record') {
+            const u = obj(d.usage);
+            const cu = obj(u.copilotUsage);
+            const row = rows.get(h, str(u.model) ?? 'unknown');
+            row.requests += 1;
+            for (const td of Array.isArray(cu.tokenDetails) ? cu.tokenDetails : []) {
+                const t = obj(td);
+                const f = TOKEN_FIELD.get(str(t.tokenType) ?? '');
+                if (f) { row[f] += num(t.tokenCount) ?? 0; }
+            }
+            const nano = num(cu.totalNanoAiu);
+            if (nano !== undefined) { row.credits = (row.credits ?? 0) + nano / NANO_AIU_PER_CREDIT; row.creditRequests += 1; }
+        } else if (r.type === 'tool.execution_start') {
+            rows.get(h, '').toolCalls += 1;
+            const t = (tools[toolKey(h, str(d.toolName) ?? 'tool')] ??= { calls: 0, errors: null });
+            t.calls += 1;
+        } else if (r.type === 'tool.execution_complete') {
+            const files = new Set<string>();
+            for (const f of Array.isArray(d.fileEdits) ? d.fileEdits : []) {
+                const fp = str(obj(f).path);
+                if (fp) { files.add(normalizeEditPath(fp)); }
+            }
+            for (const f of files) { const k = editKey(h, f); edits[k] = (edits[k] ?? 0) + 1; }
+        }
     }
     return {
         ...base(ref, buf.subarray(0, Math.min(HEAD_BYTES, buf.length))),
@@ -487,7 +553,8 @@ export function summarizeFile(ref: UsageRef, io: SummaryIo = {}, prev?: FileSumm
         if (ref.assistant === 'claude') {
             return prev ? mergeSummary(prev, summarizeClaude(ref, io, prev)) : summarizeClaude(ref, io);
         }
-        return ref.assistant === 'codex' ? summarizeCodex(ref, io) : summarizeCopilot(ref, io);
+        if (ref.assistant === 'codex') { return summarizeCodex(ref, io); }
+        return isAgentHostFile(ref.file) ? summarizeCopilotAgentHost(ref, io) : summarizeCopilot(ref, io);
     } catch {
         return { ...base(ref, Buffer.alloc(0)), offset: 0, hours: [], tools: {}, edits: {}, skipped: 'unreadable', ...(ref.project ? { project: ref.project } : {}) };
     }

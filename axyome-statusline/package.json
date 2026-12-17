@@ -1,6 +1,6 @@
 {
   "name": "axyome-statusline",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "A Claude Code status line with today's prompts and tokens across Copilot, Claude Code and Codex, the context used by the session and the live Codex limit. Counts only, local only, no account.",
   "license": "MIT",
   "homepage": "https://axyome.ai",

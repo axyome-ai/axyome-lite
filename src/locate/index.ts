@@ -7,6 +7,7 @@ import type { EditorDir, SessionRef } from '../model';
 import { defaultClaudeProjectsDir, findClaudeSessions, findClaudeSubagentFiles } from './claude';
 import { codexHomeFor, findCodexSessions } from './codex';
 import { findCopilotSessions } from './copilot';
+import { AGENT_HOST_EDITOR, agentHostRoot, findAgentHostSessions } from './copilot-agent-host';
 import { resolveEditorUserDirs } from './editor-dirs';
 
 export interface DiscoverOptions {
@@ -24,6 +25,8 @@ export interface RootReport {
     exists: boolean;
     files: number;
     bytes: number;
+    /** Copilot agent host only: chats written by another client, not read (#411). */
+    otherClients?: number;
 }
 
 export interface Discovery {
@@ -53,6 +56,17 @@ export async function discoverAll(opts: DiscoverOptions = {}): Promise<Discovery
         roots.push({ assistant: 'copilot', editor: d.product, path: d.path, exists: true, ...sum(refs) });
     }
 
+    // #411: chats kept by VS Code's Copilot agent host. A chat already found in chatSessions keeps that copy.
+    const ahRoot = agentHostRoot(env, home);
+    const listed = new Set(sessions.map((s) => s.id));
+    const ah = findAgentHostSessions(ahRoot);
+    const agentHost = ah.sessions.filter((s) => !listed.has(s.id));
+    sessions.push(...agentHost);
+    roots.push({
+        assistant: 'copilot', editor: AGENT_HOST_EDITOR, path: ahRoot, exists: agentHost.length > 0 || fs.existsSync(ahRoot), ...sum(agentHost),
+        ...(ah.otherClients ? { otherClients: ah.otherClients } : {}),
+    });
+
     const claudeRoot = defaultClaudeProjectsDir(home);
     const claude = findClaudeSessions(claudeRoot);
     sessions.push(...claude);
@@ -76,7 +90,10 @@ export function whereReportMarkdown(d: Discovery): string {
         lines.push(`| ${label[r.assistant]} | ${r.editor ?? '—'} | \`${r.path}\` | ${r.exists ? r.files : 'not found'} | ${r.exists ? mb(r.bytes) : '—'} |`);
     }
     lines.push('', 'Copilot keeps one folder per workspace (`workspaceStorage/<id>/chatSessions`) plus `globalStorage/emptyWindowChatSessions`.',
+        'When VS Code runs Copilot through its agent host, each chat is in `~/.copilot/session-state/<id>/events.jsonl` instead.',
         'Claude Code keeps one `.jsonl` per session per project. Codex keeps `sessions/YYYY/MM/DD/rollout-*.jsonl`.', '');
+    const other = d.roots.reduce((n, r) => n + (r.otherClients ?? 0), 0);
+    if (other) { lines.push(`${other} chat${other === 1 ? '' : 's'} in the agent-host folder came from another Copilot client, not VS Code, and ${other === 1 ? 'is' : 'are'} not read.`, ''); }
     return lines.join('\n');
 }
 

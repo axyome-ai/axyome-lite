@@ -7,12 +7,14 @@ import { extractTitle, parseLine } from '../xm-core/capture/claude-code-parser';
 import { parseCodexLine } from '../xm-core/capture/codex/codex-parser';
 import { applyClaudeRecord, readClaudeConversation } from './claude';
 import { applyCodexRecord, codexTurns, newCodexState, readCodexConversation } from './codex';
+import { isAgentHostFile } from '../locate/copilot-agent-host';
 import { readCopilotConversation } from './copilot';
+import { peekAgentHost, readAgentHostConversation } from './copilot-agent-host';
 import { readHead, type ReadLinesOptions } from './line-stream';
 
 export function readConversation(ref: SessionRef, opts: ReadLinesOptions = {}): Promise<Conversation> {
     switch (ref.assistant) {
-        case 'copilot': return readCopilotConversation(ref);
+        case 'copilot': return isAgentHostFile(ref.file) ? readAgentHostConversation(ref) : readCopilotConversation(ref);
         case 'claude': return readClaudeConversation(ref, opts);
         case 'codex': return readCodexConversation(ref, opts);
     }
@@ -41,6 +43,7 @@ export function peekSession(ref: SessionRef, read: (file: string) => string = (f
     if (ref.title) { return { title: ref.title }; }
     let head: string;
     try { head = read(ref.file); } catch { return {}; }
+    if (ref.assistant === 'copilot' && isAgentHostFile(ref.file)) { return peekAgentHost(head); }
     if (ref.assistant === 'copilot') {
         const custom = head.match(/"customTitle"\s*:\s*"((?:[^"\\]|\\.)*)"/);
         const t = custom ? jsonString(custom[1]) : undefined;

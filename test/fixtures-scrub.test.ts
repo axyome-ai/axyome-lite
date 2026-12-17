@@ -12,7 +12,10 @@ const ALLOWED_UUIDS = new Set([
 
 describe('fixtures', () => {
     it('F-1 no e-mail, no real user path, no UUID outside the fixture allow-list', () => {
-        for (const f of fs.readdirSync(FIXTURES)) {
+        // Every file, subfolders included (agent-host/session-state/<id>/...).
+        const files = (fs.readdirSync(FIXTURES, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(FIXTURES, f)).isFile());
+        expect(files.length).toBeGreaterThan(10);
+        for (const f of files) {
             const t = fs.readFileSync(path.join(FIXTURES, f), 'utf8');
             expect(t, f).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
             expect(t, f).not.toMatch(/[A-Za-z]:\\\\Users\\\\(?!test)/);
