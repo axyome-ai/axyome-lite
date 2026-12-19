@@ -1,6 +1,6 @@
 {
   "name": "said-yes",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "How often did you only tell your AI to go ahead? Counts the \"go\", \"yes\" and \"push it\" replies in your Claude Code chats. Runs on your computer, sends nothing, needs no account.",
   "license": "MIT",
   "homepage": "https://axyome.ai",

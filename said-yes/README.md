@@ -13,6 +13,8 @@ That is 42 of the 310 replies you typed. Best day: 3 March, 9 times.
 
 (Sample numbers. Yours come from your own chats.)
 
+On Windows, if PowerShell answers that running scripts is disabled, type `npx.cmd said-yes` instead.
+
 ## What it counts
 
 Replies in Claude Code that do nothing but tell the AI to go ahead: "go", "yes, do it", "approve all", "push it".

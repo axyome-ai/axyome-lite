@@ -39,6 +39,10 @@ describe('the built said-yes', () => {
         expect(spawnSync(process.execPath, [bin, '--version'], { encoding: 'utf8' }).stdout).toBe(`${pkg.version}\n`);
         expect(pkg.dependencies).toBeUndefined();
     });
+
+    it('P-8 the README says what to type when Windows PowerShell blocks npx', () => {
+        expect(fs.readFileSync(path.join(ROOT, 'said-yes', 'README.md'), 'utf8')).toContain('`npx.cmd said-yes`');
+    });
 });
 
 describe('the public copy', () => {
