@@ -1,0 +1,35 @@
+{
+  "name": "said-yes",
+  "version": "0.1.0",
+  "description": "How often did you only tell your AI to go ahead? Counts the \"go\", \"yes\" and \"push it\" replies in your Claude Code chats. Runs on your computer, sends nothing, needs no account.",
+  "license": "MIT",
+  "homepage": "https://axyome.ai",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/axyome-ai/axyome-lite",
+    "directory": "said-yes"
+  },
+  "bugs": {
+    "url": "https://github.com/axyome-ai/axyome-lite/issues"
+  },
+  "bin": {
+    "said-yes": "dist/cli.js"
+  },
+  "files": [
+    "dist/cli.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "claude code",
+    "claude code history",
+    "ai coding",
+    "ai agent",
+    "approval",
+    "cli",
+    "local"
+  ]
+}

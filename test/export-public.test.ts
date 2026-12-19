@@ -56,6 +56,17 @@ describe('exportPublic', () => {
         expect(files.some((f) => /(^|\/)(node_modules|dist)\//.test(f) || f.endsWith('.vsix'))).toBe(false);
     });
 
+    it('X1 a path named in export-hold.txt is not exported, nor is the list itself; every other file is', () => {
+        const pkg = pkgWith('// made by us');
+        fs.mkdirSync(path.join(pkg, 'src', 'later'));
+        fs.writeFileSync(path.join(pkg, 'src', 'later', 'b.ts'), 'export const b = 1;\n');
+        fs.writeFileSync(path.join(pkg, 'export-hold.txt'), '# not yet\nsrc/later/\n');
+        const out = tmpDir('lite-pub-');
+        expect(m.exportPublic(pkg, out).sort()).toEqual(['README.md', 'src/a.ts']);
+        expect(fs.existsSync(path.join(out, 'src', 'later'))).toBe(false);
+        expect(fs.existsSync(path.join(out, 'export-hold.txt'))).toBe(false);
+    });
+
     it('DX-T5 docs and .github never ship in the npm package or the VSIX (package.json "files")', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { files: string[] };
         expect(pkg.files.length).toBeGreaterThan(0);

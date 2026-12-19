@@ -11,6 +11,7 @@
  *
  * Only the allow-list below is exported: never node_modules, dist, *.vsix or anything outside this package.
  * The public repo's own files (.git, .github) are left untouched.
+ * An optional export-hold.txt in the package root names files that are not exported yet; it is not exported itself.
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -21,7 +22,7 @@ const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 /** Top-level entries exported; directories are copied recursively. */
 export const EXPORT_ENTRIES = Object.freeze([
     'package.json', 'package-lock.json', 'README.md', 'LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', '.gitignore',
-    '.github', 'docs', 'resources', 'scripts', 'src', 'test', 'axyome-statusline',
+    '.github', 'docs', 'resources', 'scripts', 'src', 'test', 'axyome-statusline', 'said-yes',
 ]);
 
 /** Internal process references that must never reach the public repository. */
@@ -43,13 +44,21 @@ export function scanText(rel, buf, patterns) {
     return hits;
 }
 
+/** The path prefixes of export-hold.txt (none without the file). */
+export function readHoldList(pkgRoot) {
+    const file = path.join(pkgRoot, 'export-hold.txt');
+    if (!fs.existsSync(file)) { return []; }
+    return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+}
+
 /** The exported files, relative to pkgRoot, with forward slashes. */
 export function exportedFiles(pkgRoot) {
+    const hold = readHoldList(pkgRoot);
     const out = [];
     for (const entry of EXPORT_ENTRIES) {
         if (fs.existsSync(path.join(pkgRoot, entry))) { out.push(...listFiles(pkgRoot, entry)); }
     }
-    return out;
+    return out.filter((rel) => !hold.some((h) => rel.split(path.sep).join('/').startsWith(h)));
 }
 
 /** Every hit of the patterns in the exported files. */
