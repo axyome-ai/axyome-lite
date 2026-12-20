@@ -23,14 +23,14 @@ const LIST = [
     'capture/claude-code-parser.ts', 'capture/codex/codex-commands.ts', 'capture/codex/codex-dialect.ts',
     'capture/codex/codex-discovery.ts', 'capture/codex/codex-fs.ts', 'capture/codex/codex-home.ts',
     'capture/codex/codex-parser.ts', 'capture/codex/codex-patch.ts', 'capture/codex/codex-redact.ts',
-    'types/claude-code.ts', 'types/codex.ts', 'utils/jsonl-session-parser.ts', 'utils/session-markdown-generator.ts',
+    'types/claude-code.ts', 'types/codex.ts', 'utils/jsonl-session-parser.ts', 'utils/secret-rules.ts', 'utils/session-markdown-generator.ts',
 ];
 
 // The Axyome XM sources exist only in the private source tree, not in the public repository.
 const XM_SOURCES = fs.existsSync(path.join(__dirname, '..', '..', 'mem-ag-basic', 'src'));
 
 describe.skipIf(!XM_SOURCES)('syncXmCore', () => {
-    it('S-1 copies exactly the 13 allow-listed files', () => {
+    it('S-1 copies exactly the 14 allow-listed files', () => {
         const out = tmpDir();
         const written = m.syncXmCore({ outRoot: out, commit: 'test' });
         expect([...m.XM_CORE_FILES]).toEqual(LIST);
@@ -42,7 +42,7 @@ describe.skipIf(!XM_SOURCES)('syncXmCore', () => {
         const out = tmpDir();
         m.syncXmCore({ outRoot: out, commit: 'test' });
         const manifest = JSON.parse(fs.readFileSync(path.join(out, 'MANIFEST.json'), 'utf8')) as { files: { path: string; sourceSha256: string }[] };
-        expect(manifest.files).toHaveLength(13);
+        expect(manifest.files).toHaveLength(14);
         for (const f of manifest.files) {
             const src = fs.readFileSync(path.join(m.DEFAULT_SRC_ROOT, f.path));
             expect(f.sourceSha256).toBe(createHash('sha256').update(src).digest('hex'));

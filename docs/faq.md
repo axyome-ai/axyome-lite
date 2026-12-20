@@ -49,15 +49,17 @@ files.
 
 ## What does `[REDACTED]` replace?
 
-In previews, exports and copies, Axyome Lite replaces:
+In chat titles, previews, exports and copies, Axyome Lite replaces:
 
-- AWS access keys, GitHub tokens, OpenAI and Anthropic API keys, Slack tokens;
-- JSON web tokens;
+- the keys and tokens of AWS, GitHub, GitLab, OpenAI, Anthropic, Google, Stripe, Slack, npm, Hugging Face and SendGrid;
+- private keys, JSON web tokens, and bearer and basic authorization values;
 - IDs in the UUID format;
-- the value after `password`, `passwd`, `secret`, `token`, `api_key`, `apikey` or `authToken` followed by `=` or `:`.
+- the value after `password`, `passwd`, `secret`, `token`, `api_key`, `apikey` or `authToken` followed by `=` or `:`;
+- a password inside a URL, or after an option such as `--password`.
 
 It matches patterns, so it cannot know every kind of secret. Read an export before you share it. To keep the original
-text, turn off `axyomeLite.export.redactSecrets` (or use `--no-redact` on the command line).
+text, turn off `axyomeLite.export.redactSecrets` (or use `--no-redact` on the command line). Titles
+that `#liteChats` gives to Copilot are always cleaned.
 
 ## A chat says it is too large to open
 

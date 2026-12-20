@@ -1,12 +1,12 @@
 {
   "generatedBy": "scripts/sync-xm-core.mjs",
   "sourceRoot": "Axyome XM src",
-  "sourceCommit": "eb388c96eec32382540d27eaf9c5c04177825351",
+  "sourceCommit": "c32b521970f054aac95302e8e6a5f8f92b3447c2",
   "files": [
     {
       "path": "capture/claude-code-parser.ts",
-      "sourceSha256": "47ab7089526806600480cff96edd142c7851689a4179f9468061e4f6ed0752f0",
-      "outputSha256": "bee6b3742cd79ffaa30108bd6b48569de1867cb8a6631be13845992c789d91de"
+      "sourceSha256": "55960ef2a2fb1cb8ec347a4285b470216e517525214462dd7f31c7a028470e5f",
+      "outputSha256": "8f2eef303925b411e653fd575e8f4c3e4ba163f6f59ce9f0e3ad82314485aa11"
     },
     {
       "path": "capture/codex/codex-commands.ts",
@@ -45,8 +45,8 @@
     },
     {
       "path": "capture/codex/codex-redact.ts",
-      "sourceSha256": "2765277be9c71171933fc04b0afab4f9958cccb060f2acf4a57a4431177d7a00",
-      "outputSha256": "313e45873bd3ef5ca88e0870f585b99bb2e23e91d199e50bd09e7f38d6d50669"
+      "sourceSha256": "0b82503754dec09ab5895ef48e289a0f6df67ffa0f7145f7aec3bcad1330b9e6",
+      "outputSha256": "302edd44eb0213de4ccdc41c5fe801b5d83f40ed6f52236866bbc6939501c026"
     },
     {
       "path": "types/claude-code.ts",
@@ -62,6 +62,11 @@
       "path": "utils/jsonl-session-parser.ts",
       "sourceSha256": "fe85211a4d27ff839a0dea023c400a10ff7ceac4a09821f787840d658fcbfa90",
       "outputSha256": "9747c703ebbba49b5d7e5f224116ab77aa3839b36b59639f0094948da51db2bd"
+    },
+    {
+      "path": "utils/secret-rules.ts",
+      "sourceSha256": "7ba63477e5d243cbba73c8e5a0d65248cb46e2fc50020888af1375d200e6a07b",
+      "outputSha256": "43eee00decaf0142d1ea8bebcf50bea42a60119bf1874923b09a2b6e292a3526"
     },
     {
       "path": "utils/session-markdown-generator.ts",

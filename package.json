@@ -2,7 +2,7 @@
   "name": "axyome-lite",
   "displayName": "Claude Code History & Codex Usage — Axyome Lite",
   "description": "Your AI coding dashboard for Copilot, Claude Code and Codex: prompts, tokens per model, Copilot credits, Codex limits, an activity heatmap and the files your AI edited, in a status bar and a dashboard. Find, open and export every chat to Markdown. Local only, no account, open source.",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "publisher": "axyome-ai",
   "license": "MIT",
   "icon": "resources/icon-128.png",
@@ -76,7 +76,7 @@
       "activitybar": [
         {
           "id": "axyome-lite",
-          "title": "Axyome Lite v0.5.6",
+          "title": "Axyome Lite v0.5.7",
           "icon": "resources/axyome-lite-icon.svg"
         }
       ]
@@ -292,7 +292,7 @@
         "axyomeLite.export.redactSecrets": {
           "type": "boolean",
           "default": true,
-          "description": "Replace secrets (API keys, tokens, JWTs, UUIDs, password=… values) with [REDACTED] in previews, exports and copies."
+          "description": "Replace secrets (API keys, tokens, private keys, JWTs, UUIDs, passwords) with [REDACTED] in chat titles, previews, exports and copies."
         },
         "axyomeLite.export.footer": {
           "type": "boolean",

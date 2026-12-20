@@ -25,7 +25,7 @@ export const PKG_ROOT = path.resolve(HERE, '..');
 export const DEFAULT_SRC_ROOT = path.resolve(PKG_ROOT, '..', 'mem-ag-basic', 'src');
 export const DEFAULT_OUT_ROOT = path.join(PKG_ROOT, 'src', 'xm-core');
 
-/** The 13 reader files (the value-import closure of the readers Lite uses, measured 2026-11-23). */
+/** The 14 reader files (the value-import closure of the readers Lite uses). */
 export const XM_CORE_FILES = Object.freeze([
     'capture/claude-code-parser.ts',
     'capture/codex/codex-commands.ts',
@@ -39,6 +39,7 @@ export const XM_CORE_FILES = Object.freeze([
     'types/claude-code.ts',
     'types/codex.ts',
     'utils/jsonl-session-parser.ts',
+    'utils/secret-rules.ts',
     'utils/session-markdown-generator.ts',
 ]);
 

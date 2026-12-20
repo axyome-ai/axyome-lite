@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.7
+
+**More kinds of secrets are hidden.** Previews, exports and copies now also hide private keys, bearer and basic authorization values, Stripe, Google, npm, GitLab, Hugging Face and SendGrid keys, temporary AWS keys, a password inside a URL or after an option such as `--password`, and quoted values whose name says they are a secret, such as `"clientSecret": "..."`. A key stuck to another word is found too.
+
+**Chat titles as well.** A title often repeats your first prompt. Secrets in titles are now hidden in the Chats tab, in exported file names, in `axyome-lite list`, `stats` and `usage`, and in what `#liteChats` gives to Copilot. `axyome-lite list --no-redact` prints the titles as they are. The setting `axyomeLite.export.redactSecrets` covers titles in VS Code too, except for `#liteChats`, where they are always hidden.
+
+Your chat files are never changed.
+
 ## 0.5.6
 
 **Copilot chats from VS Code's agent host.** When VS Code runs Copilot through its agent host, it keeps each chat in `~/.copilot/session-state` instead of its usual folder. Axyome Lite now finds those chats too: they appear in the Chats tab, open, export and search like any other chat, and their prompts, tokens per model and AI credits (as recorded by Copilot) count on the dashboard, in the status bar and in `#liteUsage` and `#liteCredits`. The Where tab shows the folder. Chats that another Copilot app wrote in that folder are not read; the Where tab says how many.

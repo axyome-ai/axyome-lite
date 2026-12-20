@@ -11,6 +11,7 @@
 import type * as vscodeTypes from 'vscode';
 import { ASSISTANT_LABEL, ASSISTANTS, type Assistant, type SessionRef } from '../model';
 import type { Discovery } from '../locate';
+import { redactForExport } from '../render/redact';
 import { aggregateUsage, type Period, type UsageData } from '../usage/aggregate';
 import { windowLabel } from '../usage/codex-limits';
 import { liveCodexWindow } from '../usage/status-figures';
@@ -125,7 +126,8 @@ export function queryWords(query: unknown): string[] {
     return (typeof query === 'string' ? query : '').slice(0, QUERY_MAX).toLowerCase().split(/\s+/).filter(Boolean);
 }
 
-/** Chats whose title + project hold every word of `query` (any case), newest first. An empty query matches every chat. */
+/** Chats whose title + project hold every word of `query` (any case), newest first. An empty query matches every chat.
+ * The titles returned are redacted: they go to Copilot. */
 export function matchChats(
     sessions: readonly SessionRef[],
     titleOf: LiteToolDeps['titleOf'],
@@ -141,7 +143,7 @@ export function matchChats(
         const title = label.title ?? titleOf(ref) ?? '';
         const project = label.project ?? ref.project ?? '';
         const hay = `${title}\n${project}`.toLowerCase();
-        if (words.every((w) => hay.includes(w))) { out.push({ ref, title, project }); }
+        if (words.every((w) => hay.includes(w))) { out.push({ ref, title: redactForExport(title), project }); }
     }
     return out.sort((a, b) => b.ref.mtimeMs - a.ref.mtimeMs);
 }

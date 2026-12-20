@@ -98,11 +98,14 @@ export function renderChatsShell(boot: Boot, nonce: string, js: string = WEBVIEW
         + `<script nonce="${nonce}">${js}</script></body></html>`;
 }
 
+/** A title as shown: redacted like the chat's text, unless the setting turns it off. */
+const shownTitle = (title: string | undefined, redact: boolean): string | undefined => (title && redact ? redactForExport(title) : title);
+
 /** The list rows. A Claude Code project is sent later by fillTitles (the store's folder name is a slug, #369). */
-export function sessionRows(sessions: readonly SessionRef[]): SessionRow[] {
+export function sessionRows(sessions: readonly SessionRef[], redact = true): SessionRow[] {
     return [...sessions]
         .sort((a, b) => b.mtimeMs - a.mtimeMs)
-        .map((s) => ({ id: s.id, assistant: s.assistant, project: s.assistant === 'claude' ? undefined : s.project, title: s.title, mtimeMs: s.mtimeMs, size: s.size }));
+        .map((s) => ({ id: s.id, assistant: s.assistant, project: s.assistant === 'claude' ? undefined : s.project, title: shownTitle(s.title, redact), mtimeMs: s.mtimeMs, size: s.size }));
 }
 
 /**
@@ -114,6 +117,7 @@ export async function fillTitles(
     post: (m: HostMessage) => void,
     signal: { readonly aborted: boolean },
     labelOf: (ref: SessionRef) => Peek,
+    redact = true,
 ): Promise<void> {
     const todo = [...sessions].filter((s) => !s.title || s.assistant === 'claude').sort((a, b) => b.mtimeMs - a.mtimeMs);
     for (let i = 0; i < todo.length; i += TITLE_BATCH) {
@@ -122,7 +126,7 @@ export async function fillTitles(
         const projects: Record<string, string> = {};
         for (const s of todo.slice(i, i + TITLE_BATCH)) {
             const l = labelOf(s);
-            if (l.title) { titles[s.id] = l.title; }
+            if (l.title) { titles[s.id] = shownTitle(l.title, redact) ?? ''; }
             if (l.project) { projects[s.id] = l.project; }
         }
         if (signal.aborted) { return; }
@@ -196,9 +200,9 @@ export class ChatsPanel {
     listingChanged(d: Discovery): void {
         const known = new Set(this.discovery.sessions.map((x) => x.id));
         this.discovery = d;
-        this.post({ type: 'sessions', sessions: sessionRows(d.sessions) });
+        this.post({ type: 'sessions', sessions: sessionRows(d.sessions, this.redact()) });
         const fresh = d.sessions.filter((x) => !known.has(x.id));
-        if (fresh.length) { void fillTitles(fresh, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r)); }
+        if (fresh.length) { void fillTitles(fresh, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r), this.redact()); }
     }
 
     /** Builds the page in a resolved view (DashboardViewProvider), on the show asked for before, else on Home. */
@@ -218,7 +222,7 @@ export class ChatsPanel {
         if (welcome) { void state.update(WELCOME_KEY, true); }
         host.webview.html = renderChatsShell(
             {
-                tab: asked?.tab ?? 'home', sessions: sessionRows(d.sessions), days: s.days, redact: s.redact, openId: asked?.openId,
+                tab: asked?.tab ?? 'home', sessions: sessionRows(d.sessions, s.redact), days: s.days, redact: s.redact, openId: asked?.openId,
                 ...(deps.version ? { version: deps.version } : {}),
                 xmInstalled: deps.xmInstalled?.() === true,
                 welcome,
@@ -259,8 +263,8 @@ export class ChatsPanel {
         this.cache = undefined;
         this.usageScan = undefined;
         this.generation++;
-        this.post({ type: 'sessions', sessions: sessionRows(d.sessions) });
-        void fillTitles(d.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r));
+        this.post({ type: 'sessions', sessions: sessionRows(d.sessions, this.redact()) });
+        void fillTitles(d.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r), this.redact());
     }
 
     private signal(): { readonly aborted: boolean } {
@@ -273,8 +277,11 @@ export class ChatsPanel {
         return this.discovery.sessions.find((s) => s.id === id);
     }
 
+    /** The setting that redacts exports also covers what this view shows. */
+    private redact(): boolean { return readSettings(this.deps.actions.api).redact; }
+
     private async conversation(ref: SessionRef): Promise<{ conv: Conversation; turns: ChatTurn[] }> {
-        const redact = readSettings(this.deps.actions.api).redact;
+        const redact = this.redact();
         const key = `${ref.id}|${redact}`;
         if (this.cache?.key === key) { return this.cache; }
         const conv = await (this.deps.read ?? readConversation)(ref);
@@ -294,7 +301,7 @@ export class ChatsPanel {
             perDayByAssistant: st.perDayByAssistant,
             largest: st.largest.map((l) => {
                 const ref = byId.get(l.id);
-                return { id: l.id, assistant: l.assistant, size: l.size, title: l.title ?? (ref ? this.deps.titleOf(ref) : undefined) };
+                return { id: l.id, assistant: l.assistant, size: l.size, title: shownTitle(l.title ?? (ref ? this.deps.titleOf(ref) : undefined), this.redact()) };
             }),
         };
     }
@@ -308,7 +315,7 @@ export class ChatsPanel {
         const byId = new Map(this.discovery.sessions.map((x) => [x.id, x]));
         const data = aggregateUsage(files, {
             period, now, assistants, project,
-            titleOf: (id) => { const ref = byId.get(id); return ref ? (ref.title ?? this.deps.titleOf(ref)) : undefined; },
+            titleOf: (id) => { const ref = byId.get(id); return ref ? shownTitle(ref.title ?? this.deps.titleOf(ref), this.redact()) : undefined; },
             workspaceFolders: this.workspaceFolders(),
             home: os.homedir(),
         });
@@ -402,8 +409,8 @@ export class ChatsPanel {
                 // Also sent again by a page VS Code reloaded after the view was hidden (SV-7): the figures come from
                 // the scan this side already holds, so no new scan starts.
                 this.generation++;
-                if (this.discovery !== this.bootDiscovery) { this.post({ type: 'sessions', sessions: sessionRows(this.discovery.sessions) }); }
-                void fillTitles(this.discovery.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r));
+                if (this.discovery !== this.bootDiscovery) { this.post({ type: 'sessions', sessions: sessionRows(this.discovery.sessions, this.redact()) }); }
+                void fillTitles(this.discovery.sessions, (x) => this.post(x), this.signal(), (r) => this.deps.labelOf(r), this.redact());
                 const asked = this.pendingShow;
                 this.pendingShow = undefined;
                 if (asked) {
@@ -420,7 +427,7 @@ export class ChatsPanel {
                     const { conv, turns } = await this.conversation(ref);
                     const page = pageTurns(turns, m.fromTurn);
                     this.post({
-                        type: 'chat', id: ref.id, title: conv.title || this.deps.titleOf(ref) || ref.id.split(':')[1]?.slice(0, 8) || ref.id,
+                        type: 'chat', id: ref.id, title: shownTitle(conv.title || this.deps.titleOf(ref), this.redact()) || ref.id.split(':')[1]?.slice(0, 8) || ref.id,
                         assistant: ref.assistant, project: conv.project ?? ref.project, startedAt: conv.startedAt, size: ref.size,
                         turns: page.turns, from: page.from, more: page.more, total: turns.length,
                     });

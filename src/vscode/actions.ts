@@ -10,6 +10,7 @@ import { storeRoots, type Discovery } from '../locate';
 import { exportTargetProblem } from '../locate/safe-path';
 import { readConversation } from '../read';
 import { renderConversationMarkdown } from '../render/markdown';
+import { redactForExport } from '../render/redact';
 import type { ConversationDocumentProvider } from './preview';
 
 
@@ -43,10 +44,11 @@ export function safeFileName(title: string): string {
     return (title.replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'chat') + '.md';
 }
 
+/** The Markdown and the title (for the file name), both redacted unless the setting turns it off. */
 export async function renderChat(deps: ActionDeps, ref: SessionRef): Promise<{ md: string; title: string }> {
     const s = readSettings(deps.api);
     const conv = await readingLargeChat(deps.api, ref, () => readConversation(ref));
-    return { md: renderConversationMarkdown(conv, { redact: s.redact, footer: s.footer }), title: conv.title };
+    return { md: renderConversationMarkdown(conv, { redact: s.redact, footer: s.footer }), title: s.redact ? redactForExport(conv.title) : conv.title };
 }
 
 /** A chat this large shows VS Code's status-bar spinner while it is read (PB-9); set from timings on a large chat history. */

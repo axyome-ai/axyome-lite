@@ -10,6 +10,7 @@ import { discoverAll, storeRoots, whereReportMarkdown, type DiscoverOptions } fr
 import { exportTargetProblem } from './locate/safe-path';
 import { labelSession, readConversation } from './read';
 import { renderConversationMarkdown } from './render/markdown';
+import { redactForExport } from './render/redact';
 import { collectChatStats } from './stats/collect';
 import { sumRecentTokens } from './stats/tokens';
 import { claudeRetentionNote, collectWrapped, parseYear, RETENTION_NOTE, wrappedTokens } from './stats/wrapped';
@@ -69,7 +70,7 @@ export function cliProgress(io: CliIo): { onProgress: (p: ScanProgress) => void;
 const HELP = `axyome-lite ${'{version}'}: find, open and export your Copilot, Claude Code and Codex chats.
 
   axyome-lite where [--json]                      where each assistant keeps its chats
-  axyome-lite list [--assistant copilot|claude|codex] [--since YYYY-MM-DD] [--json]
+  axyome-lite list [--assistant copilot|claude|codex] [--since YYYY-MM-DD] [--no-redact] [--json]
   axyome-lite export <id|path> [-o file.md] [--stdout] [--no-redact] [--no-footer] [--force]
   axyome-lite stats [--days 30] [--json]          chats per day, largest, storage, tokens (7 days)
   axyome-lite usage [--today|--days 7|30|90|--all] [--assistant copilot|claude|codex] [--heatmap] [--json]
@@ -133,6 +134,9 @@ export function periodArg(args: string[], cmd: string): { period: Period } | { e
     return n === 7 || n === 30 || n === 90 ? { period: n } : { error: `${cmd}: --days must be 7, 30 or 90` };
 }
 
+/** A chat's title without the secrets someone may have typed in the first prompt. */
+const redactedTitle = (title: string | undefined): string | undefined => (title ? redactForExport(title) : title);
+
 /** The usage figures for the CLI: one in-process scan, nothing stored (OD-UD2). */
 async function cliUsage(io: CliIo, period: Period, which: Assistant | undefined): Promise<{ data: UsageData; d: Awaited<ReturnType<typeof discoverAll>>; now: number }> {
     const now = io.now ?? Date.now();
@@ -143,7 +147,7 @@ async function cliUsage(io: CliIo, period: Period, which: Assistant | undefined)
     const byId = new Map(d.sessions.map((s) => [s.id, s]));
     const data = aggregateUsage(Object.values(scan.files), {
         period, now, assistants: which ? [which] : undefined,
-        titleOf: (id) => { const ref = byId.get(id); return ref ? labelSession(ref).title : undefined; },
+        titleOf: (id) => { const ref = byId.get(id); return ref ? redactedTitle(labelSession(ref).title) : undefined; },
         workspaceFolders: [process.cwd()],
         home: io.discover?.home ?? os.homedir(),
     });
@@ -183,12 +187,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         if (cmd === 'list') {
             const which = option(args, '--assistant') as Assistant | undefined;
             const since = option(args, '--since');
+            const noRedact = flag(args, '--no-redact');
             if (which && !ASSISTANTS.includes(which)) { io.err(`unknown assistant: ${which}\n`); return 1; }
             const sinceMs = since ? new Date(`${since}T00:00:00`).getTime() : undefined;
             const d = await discoverAll(io.discover);
             const rows = d.sessions.filter((s) => (!which || s.assistant === which) && (sinceMs === undefined || s.mtimeMs >= sinceMs));
             // Same title and folder as the Chats view: at most 64 KB read from each listed chat.
-            const labelled = rows.map((s) => ({ s, l: labelSession(s) }));
+            const labelled = rows.map((s) => { const l = labelSession(s); return { s, l: noRedact ? l : { ...l, title: redactedTitle(l.title) } }; });
             if (json) {
                 io.out(`${JSON.stringify(labelled.map(({ s, l }) => ({ id: s.id, assistant: s.assistant, project: l.project ?? null, changed: new Date(s.mtimeMs).toISOString(), size: s.size, title: l.title ?? null, file: s.file })), null, 2)}\n`);
                 return 0;
@@ -229,7 +234,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
                 const byId = new Map(d.sessions.map((s) => [s.id, s]));
                 const largest = stats.largest.map((r) => {
                     const ref = byId.get(r.id);
-                    const title = r.title ?? (ref ? labelSession(ref).title : undefined);
+                    const title = redactedTitle(r.title ?? (ref ? labelSession(ref).title : undefined));
                     return title ? { ...r, title } : r;
                 });
                 io.out(`${JSON.stringify({ ...stats, largest, tokens: { hours: tokens.hours, claude: tokens.claude, codex: tokens.codex, copilot: tokens.copilot } }, null, 2)}\n`);
@@ -244,7 +249,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
                 const byId = new Map(d.sessions.map((s) => [s.id, s]));
                 for (const r of stats.largest) {
                     const ref = byId.get(r.id);
-                    io.out(`  ${(r.size / 1048576).toFixed(1)} MB  ${r.id}  ${r.title ?? (ref ? labelSession(ref).title ?? '' : '')}\n`);
+                    io.out(`  ${(r.size / 1048576).toFixed(1)} MB  ${r.id}  ${redactedTitle(r.title ?? (ref ? labelSession(ref).title : undefined)) ?? ''}\n`);
                 }
             }
             io.out(`Tokens, last 7 days: Claude Code ${tokens.claude ? tokens.claude.total : 'n/a'} · Codex ${tokens.codex ? tokens.codex.total : 'n/a'} (Copilot tokens and credits: axyome-lite usage)\n`);

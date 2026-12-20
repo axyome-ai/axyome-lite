@@ -46,7 +46,7 @@ export async function buildWebview() {
 }
 
 /** Size limits in bytes: the page script and style together, and the worker. The VSIX limit (180 KB) is checked on the package. */
-export const LIMITS = { webview: 70 * 1024, worker: 65 * 1024 };
+export const LIMITS = { webview: 70 * 1024, worker: 70 * 1024 };
 
 /** The `axyome-statusline` package folder, published from the same source. */
 export const STATUSLINE_DIR = path.join(root, 'axyome-statusline');
@@ -66,7 +66,7 @@ export async function buildAll() {
         define: { ...common.define, __CHATS_WEBVIEW_JS__: JSON.stringify(web.js), __CHATS_WEBVIEW_CSS__: JSON.stringify(web.css) },
     });
     await build({ ...common, ...small, entryPoints: [path.join(root, 'src', 'cli.ts')], outfile: path.join(root, 'dist', 'cli.js'), banner: { js: '#!/usr/bin/env node' } });
-    // The worker is minified (size limit 65 KB). Its entry is src/usage/worker-main.ts, which imports only the thread's
+    // The worker is minified (size limit 70 KB). Its entry is src/usage/worker-main.ts, which imports only the thread's
     // side of src/usage/worker.ts (the listing and the scan), so the host's UsageService is not bundled into it.
     await build({ ...common, minify: true, entryPoints: [path.join(root, 'src', 'usage', 'worker-main.ts')], outfile: path.join(root, 'dist', 'usage-worker.js') });
     const slPkg = JSON.parse(fs.readFileSync(path.join(STATUSLINE_DIR, 'package.json'), 'utf8'));

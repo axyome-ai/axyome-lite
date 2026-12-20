@@ -24,8 +24,10 @@ and a database password:
 
 Search the file for `[REDACTED]` (`Ctrl+F` or `Cmd+F`) to see each place.
 
-What is replaced: AWS access keys, GitHub tokens, OpenAI and Anthropic API keys, Slack tokens, JSON web tokens, IDs in
-the UUID format, and the value after `password`, `secret`, `token`, `api_key` and similar names followed by `=` or `:`.
+What is replaced: the keys and tokens of common services (AWS, GitHub, GitLab, OpenAI, Anthropic, Google, Stripe, Slack,
+npm and others), private keys, JSON web tokens, IDs in the UUID format, a password inside a URL, and the value after
+`password`, `secret`, `token`, `api_key` and similar names followed by `=` or `:`. The title and the file name are cleaned
+in the same way.
 
 **Read the file anyway before you share it.** Redaction matches patterns, so a secret in an unusual format, a customer
 name or an internal address stays as it is.
